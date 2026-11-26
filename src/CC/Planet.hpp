@@ -42,7 +42,7 @@ namespace cc
 		Camera camera;
 		std::mt19937_64 rng;
 		/// This planet's index in the server's list of planets. -1 until set. Names the planet's save folder.
-		int index;
+		int index = -1;
 
 		/// The seed the terrain is generated from. Set with SetSeed().
 		uint64_t seed = 0;

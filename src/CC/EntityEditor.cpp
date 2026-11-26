@@ -36,7 +36,12 @@ namespace cc
     {
         ImGui::SetNextWindowPos(ImVec2(3, 4), ImGuiCond_Once);
         ImGui::SetNextWindowSize(ImVec2(315, 311), ImGuiCond_Once);
-        ImGui::Begin("Entity Editor");
+        ImGui::SetNextWindowCollapsed(true,ImGuiCond_Once);
+        if (!ImGui::Begin("Entity Editor"))
+        {
+            ImGui::End();
+            return;
+        }
 
         if (addingEntity)
         {

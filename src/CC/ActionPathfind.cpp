@@ -14,7 +14,7 @@ namespace cc
         {
             return;
         }
-        auto pathResult = Pathfinder::FindPath(context.planet,context.human->position,tilePos,true);
+        auto pathResult = Pathfinder::FindPath(context.planet,context.human->position,tilePos,false);
         if (!pathResult.found)
         {
             //wait 1 seconds before trying to find a path again
@@ -50,6 +50,12 @@ namespace cc
                 if (pathIndex > path.size() - 1)
                 {
                     finished = true;
+                }else
+                {
+                    if (!context.planet->IsTileWalkable(path[pathIndex]))
+                    {
+                        SetGoal(goalPos);
+                    }
                 }
             }
         }else
@@ -71,5 +77,9 @@ namespace cc
         s.field("goalPos",goalPos);
         s.field("tryPathfindCooldown",tryPathfindCooldown);
         s.field("humanStartPos",humanStartPos);
+    }
+    sf::Vector2i ActionPathfind::GetGoal()
+    {
+        return goalPos;
     }
 }

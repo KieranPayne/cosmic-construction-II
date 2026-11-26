@@ -9,6 +9,7 @@ namespace cc
     {
         planets.push_back(std::make_unique<Planet>());
         planets[0]->world = this;
+        planets[0]->index = 0;
         RegisterBuiltinCommands(commandSystem);
     }
     void World::Tick()

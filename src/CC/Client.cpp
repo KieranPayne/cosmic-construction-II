@@ -315,7 +315,7 @@ namespace cc
 			}
 			else if (serverTickCounter > world->currentTick)
 			{
-				timesBetweenTicks.push_back(tickTimer.getElapsedTime().asSeconds() / (serverTickCounter - world->currentTick));
+				timesBetweenTicks.push_back(tickTimer.getElapsedTime().asSeconds());
 				if (timesBetweenTicks.size() > 60)
 				{
 					timesBetweenTicks.erase(timesBetweenTicks.begin());

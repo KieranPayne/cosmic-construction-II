@@ -1,4 +1,5 @@
 #include "Human.hpp"
+#include "ActionPathfind.hpp"
 namespace cc
 {
     Human::Human()
@@ -25,7 +26,13 @@ namespace cc
             currAction->Tick();
             if (currAction->finished)
             {
-                currAction.reset();
+                sf::Vector2i prevGoal = ((ActionPathfind*)currAction.get())->GetGoal();
+                sf::Vector2i newGoal = (prevGoal == sf::Vector2i{0,0}) ? sf::Vector2i(20,0) : sf::Vector2i(0,0);
+                ActionPathfind* newAction = new ActionPathfind();
+                newAction->SetGoal(newGoal,false);
+                currAction.reset(newAction);
+                currAction->SetPointers(this);
+                // currAction.reset();
             }
         }
         else

@@ -32,9 +32,9 @@ namespace cc
             }
         };
 
-        constexpr sf::Vector2i DIRS[8] = {
-            { 1,  0}, {-1,  0}, { 0,  1}, { 0, -1},
-            { 1,  1}, { 1, -1}, {-1,  1}, {-1, -1}};
+        // constexpr sf::Vector2i DIRS[8] = {
+        //     { 1,  0}, {-1,  0}, { 0,  1}, { 0, -1},
+        //     { 1,  1}, { 1, -1}, {-1,  1}, {-1, -1}};
 
         constexpr sf::Vector2i CARDINAL_DIRS[4] = {
             { 1,  0}, {-1,  0}, { 0,  1}, { 0, -1}};
@@ -48,7 +48,7 @@ namespace cc
 
         bool IsAdjacent(sf::Vector2i a, sf::Vector2i b)
         {
-            return a != b && std::abs(a.x - b.x) <= 1 && std::abs(a.y - b.y) <= 1;
+            return a != b && std::abs(a.x - b.x) <= 1 && std::abs(a.y - b.y) <= 1 && (b.x-a.x == 0 || b.y - a.y == 0);
         }
 
         sf::Vector2i PosToStartTile(sf::Vector2f startPos)
@@ -138,24 +138,24 @@ namespace cc
                 return {true, ReconstructPath(records, startTile, current.pos), goalTile};
             }
 
-            for (const sf::Vector2i &dir : DIRS)
+            for (const sf::Vector2i &dir : CARDINAL_DIRS)
             {
                 sf::Vector2i next = current.pos + dir;
-                bool isDiagonal = (dir.x != 0 && dir.y != 0);
+                // bool isDiagonal = (dir.x != 0 && dir.y != 0);
 
                 if (!planet->IsTileWalkable(next))
                     continue;
 
-                if (isDiagonal)
-                {
-                    if (!planet->IsTileWalkable({current.pos.x + dir.x, current.pos.y}) ||
-                        !planet->IsTileWalkable({current.pos.x, current.pos.y + dir.y}))
-                    {
-                        continue;
-                    }
-                }
+                // if (isDiagonal)
+                // {
+                //     if (!planet->IsTileWalkable({current.pos.x + dir.x, current.pos.y}) ||
+                //         !planet->IsTileWalkable({current.pos.x, current.pos.y + dir.y}))
+                //     {
+                //         continue;
+                //     }
+                // }
 
-                int stepCost = isDiagonal ? 14 : 10;
+                int stepCost = 10;
                 int tentativeG = currRec.gCost + stepCost;
 
                 auto it = records.find(next);
@@ -248,24 +248,24 @@ namespace cc
                 return {true, ReconstructPath(records, startTile, current.pos), matched};
             }
 
-            for (const sf::Vector2i &dir : DIRS)
+            for (const sf::Vector2i &dir : CARDINAL_DIRS)
             {
                 sf::Vector2i next = current.pos + dir;
-                bool isDiagonal = (dir.x != 0 && dir.y != 0);
+                // bool isDiagonal = (dir.x != 0 && dir.y != 0);
 
                 if (!planet->IsTileWalkable(next))
                     continue;
 
-                if (isDiagonal)
-                {
-                    if (!planet->IsTileWalkable({current.pos.x + dir.x, current.pos.y}) ||
-                        !planet->IsTileWalkable({current.pos.x, current.pos.y + dir.y}))
-                    {
-                        continue;
-                    }
-                }
+                // if (isDiagonal)
+                // {
+                //     if (!planet->IsTileWalkable({current.pos.x + dir.x, current.pos.y}) ||
+                //         !planet->IsTileWalkable({current.pos.x, current.pos.y + dir.y}))
+                //     {
+                //         continue;
+                //     }
+                // }
 
-                int stepCost = isDiagonal ? 14 : 10;
+                int stepCost = 10;
                 int tentativeG = currRec.gCost + stepCost;
 
                 auto it = records.find(next);

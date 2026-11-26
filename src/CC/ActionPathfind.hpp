@@ -12,6 +12,7 @@ namespace cc
         void SetGoal(sf::Vector2i tilePos, bool calculatePath = true);
         void Tick();
         void Serialize(Serializer& s);
+        sf::Vector2i GetGoal();
         private:
         int ticksSinceMoved = 0;
         // bool stepPath();
