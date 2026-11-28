@@ -37,7 +37,7 @@ namespace cc
         //     { 1,  1}, { 1, -1}, {-1,  1}, {-1, -1}};
 
         constexpr sf::Vector2i CARDINAL_DIRS[4] = {
-            { 1,  0}, {-1,  0}, { 0,  1}, { 0, -1}};
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
         int Heuristic(sf::Vector2i a, sf::Vector2i b)
         {
@@ -48,7 +48,7 @@ namespace cc
 
         bool IsAdjacent(sf::Vector2i a, sf::Vector2i b)
         {
-            return a != b && std::abs(a.x - b.x) <= 1 && std::abs(a.y - b.y) <= 1 && (b.x-a.x == 0 || b.y - a.y == 0);
+            return a != b && std::abs(a.x - b.x) <= 1 && std::abs(a.y - b.y) <= 1 && (b.x - a.x == 0 || b.y - a.y == 0);
         }
 
         sf::Vector2i PosToStartTile(sf::Vector2f startPos)
@@ -219,7 +219,7 @@ namespace cc
         sf::Vector2i matched{0, 0};
         if (matchesTarget(startTile, matched))
         {
-            return {true, {}, matched};
+            return {true, {startTile}, matched};
         }
 
         // Uniform-cost outward search (Dijkstra, h = 0) since the target coordinate is unknown

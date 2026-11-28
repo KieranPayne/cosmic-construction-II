@@ -3,6 +3,10 @@
 
 namespace cc
 {
+    struct ActionDestroyTileParams
+    {
+        int direction;
+    };
     class ActionDestroyTile : public Action
     {
         public:
@@ -11,6 +15,7 @@ namespace cc
         //ticks since started destroying
         float progress = 0;
         ActionDestroyTile();
+        void SetParams(ActionDestroyTileParams);
         void Tick();
         void Serialize(Serializer& s);
         private:

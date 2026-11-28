@@ -1,5 +1,7 @@
 #include "Human.hpp"
 #include "ActionPathfind.hpp"
+#include "TileInfo.hpp"
+#include "ActionDestroyTile.hpp"
 namespace cc
 {
     Human::Human()
@@ -9,7 +11,7 @@ namespace cc
 
     sf::Vector2f Human::GetTexCoords()
     {
-        return JsonAsVector(EntityInfo::texturesJson["Human"]);
+        return JsonAsVector(EntityInfo::texturesJson["Human"][direction]);
     }
     void Human::SetPointers(Planet *planet)
     {
@@ -21,37 +23,60 @@ namespace cc
     }
     void Human::Tick()
     {
-        if (currAction)
+        if (!currAction)
         {
-            currAction->Tick();
-            if (currAction->finished)
+            SetDefaultAction();
+        }
+        currAction->Tick();
+        if (currAction->finished)
+        {
+            if (walkingToTree)
             {
-                sf::Vector2i prevGoal = ((ActionPathfind*)currAction.get())->GetGoal();
-                sf::Vector2i newGoal = (prevGoal == sf::Vector2i{0,0}) ? sf::Vector2i(20,0) : sf::Vector2i(0,0);
-                ActionPathfind* newAction = new ActionPathfind();
-                newAction->SetGoal(newGoal,false);
-                currAction.reset(newAction);
-                currAction->SetPointers(this);
-                // currAction.reset();
+                ActionDestroyTile* newAction = new ActionDestroyTile();
+                ActionDestroyTileParams params{
+                    .direction = direction
+                };
+                newAction->SetParams(params);
+                SetCurrAction(newAction);
+                // currAction.reset(newAction);
+                walkingToTree = false;
+            }else
+            {
+                SetDefaultAction();
             }
         }
-        else
-        {
-            movementCounter++;
-            if (movementCounter == 60)
-            {
-                movementCounter = 0;
-                position.x++;
-            }
-        }
+        // if (currAction)
+        // {
+        //     currAction->Tick();
+        //     if (currAction->finished)
+        //     {
+        //         // sf::Vector2i prevGoal = ((ActionPathfind*)currAction.get())->GetGoal();
+        //         // sf::Vector2i newGoal = (prevGoal == sf::Vector2i{0,0}) ? sf::Vector2i(20,0) : sf::Vector2i(0,0);
+        //         // ActionPathfind* newAction = new ActionPathfind();
+        //         // ActionPathfindParams params{
+        //         //     .goalIsPosition = true,
+        //         //     .goalPos = newGoal
+        //         // };
+        //         // newAction->SetParams(params);
+        //         // // newAction->SetGoal(newGoal,false);
+        //         // currAction.reset(newAction);
+        //         // currAction->SetPointers(this);
+        //         currAction.reset();
+        //     }
+        // }
+        // else
+        // {
+            
+        // }
     }
 
     void Human::Serialize(Serializer &s)
     {
         Entity::Serialize(s);
         s.field("knowledge", knowledge);
-        s.field("movementCounter", movementCounter);
         s.field("currAction", currAction);
+        s.field("direction",direction);
+        s.field("walkingToTree",walkingToTree);
     }
 
     HumanKnowledge *Human::FindKnowledge(int techId)
@@ -102,6 +127,7 @@ namespace cc
         return k ? k->skill : 0.f;
     }
     Action *Human::GetCurrAction()
+
     {
         return currAction.get();
     }
@@ -112,5 +138,17 @@ namespace cc
         {
             currAction->SetPointers(this);
         }
+    }
+    void Human::SetDefaultAction()
+    {
+        static uint16_t treeType = TileInfo::nameLookup["Tree"]->id;
+        ActionPathfind* action = new ActionPathfind();
+        ActionPathfindParams params{
+            .goalIsPosition = false,
+            .goalType = treeType
+        };
+        action->SetParams(params);
+        SetCurrAction(action);
+        walkingToTree = true;
     }
 }

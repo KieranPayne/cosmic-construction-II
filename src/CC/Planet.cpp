@@ -814,19 +814,26 @@ namespace cc
 
 	void Planet::PlacePathfindHumanAtMouse(InputState& inputState)
 	{
-		int n = 10;
+		int n = 1;
 		for (int i = 0; i < n; i ++)
 		{
-			sf::Vector2i offset{(rand() % 10) - 5, (rand() % 10) - 5};
+			// sf::Vector2i offset{(rand() % 10) - 5, (rand() % 10) - 5};
+			sf::Vector2i offset{0,0};
 			sf::Vector2f worldPos = camera.ToWorldPos(inputState.mousePosition, window.get());
 			sf::Vector2i worldTilePos(floor((float)worldPos.x / TILE_SIZE), floor((float)worldPos.y / TILE_SIZE));
 			
 			worldTilePos += offset;
 			// sf::Vector2i worldChunkPos = TileToChunkPos(worldTilePos);
 			Human *human = new Human();
-			ActionPathfind *action = new ActionPathfind();
-			action->SetGoal({0,0},false);
-			human->SetCurrAction(action);
+			// ActionPathfind *action = new ActionPathfind();
+			// ActionPathfindParams params
+			// {
+			// 	.goalIsPosition = false,
+			// 	.goalType = TileInfo::nameLookup["Tree"]->id
+			// };
+			// action->SetParams(params);
+			// // action->SetGoal({0,0},false);
+			// human->SetCurrAction(action);
 			human->position = (sf::Vector2f)worldTilePos;
 			world->client->currInputBundle.entitiesAdded.push_back(std::unique_ptr<Entity>((Entity *)human));
 		}

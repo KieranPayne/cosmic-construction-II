@@ -41,6 +41,10 @@ namespace cc
         }
 
     }
+    void ActionDestroyTile::SetParams(ActionDestroyTileParams params)
+    {
+        direction = params.direction;
+    }
     void ActionDestroyTile::Serialize(Serializer& s)
     {
         Action::Serialize(s);

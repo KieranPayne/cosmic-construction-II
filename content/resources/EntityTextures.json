@@ -1,6 +1,11 @@
 {
     "Entity":"images/entity.png",
-    "Human":"images/human 2.png",
+    "Human":[
+        "images/human_up.png",
+        "images/human_right.png",
+        "images/human_down.png",
+        "images/human_left.png"
+    ],
     "Item":
     [
         "images/wood.png",
