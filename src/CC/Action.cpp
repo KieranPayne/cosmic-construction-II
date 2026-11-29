@@ -3,6 +3,7 @@
 #include "ActionDestroyTile.hpp"
 #include "Planet.hpp"
 #include "ActionPathfind.hpp"
+#include "ActionPickUpItem.hpp"
 namespace cc
 {
     Action* Action::CreateActionFromType(ActionType type)
@@ -15,6 +16,8 @@ namespace cc
                 return new ActionDestroyTile();
             case ActionType::PATHFIND:
                 return new ActionPathfind();
+            case ActionType::PICK_UP_ITEM:
+                return new ActionPickUpItem();
         }
     }
     void Action::SetPointers(Human* human)

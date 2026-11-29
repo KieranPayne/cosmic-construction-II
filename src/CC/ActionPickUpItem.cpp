@@ -46,6 +46,7 @@ namespace cc
     }
     void ActionPickUpItem::Serialize(Serializer& s)
     {
+        Action::Serialize(s);
         s.field("pickUpInFront",pickUpInFront);
         s.field("itemType",itemType);
         s.field("direction",direction);
