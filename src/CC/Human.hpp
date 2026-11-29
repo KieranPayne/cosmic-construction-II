@@ -2,7 +2,7 @@
 #include "Entity.hpp"
 #include "Action.hpp"
 #include "HumanKnowledge.hpp"
-
+#include "Inventory.hpp"
 namespace cc
 {
     /**
@@ -13,6 +13,8 @@ namespace cc
     public:
         uint8_t direction = 0;
         bool walkingToTree = false;
+        bool destroyingTree = false;
+        Inventory inventory;
         /// @brief Creates a human entity.
         Human();
 

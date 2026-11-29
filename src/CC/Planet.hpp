@@ -49,6 +49,7 @@ namespace cc
 
 		/// The "Entity Editor" window.
 		EntityEditor entityEditor;
+		std::vector<Entity*> entitiesToDelete;
 
 
 
@@ -128,7 +129,7 @@ namespace cc
 		 *       marked as not in a chunk.
 		 */
 		void MoveEntity(Entity *entity, sf::Vector2i newPos);
-
+		void RemoveEntity(Entity* entity);
 		/**
 		 * @brief Adds an entity to the planet.
 		 *
@@ -212,6 +213,8 @@ namespace cc
 		void ChangeEntity(int index, Entity* newEntity);
 
 		bool IsTileWalkable(sf::Vector2i tilePos);
+		std::vector<Entity *> GetEntitiesAtTile(sf::Vector2i tilePos);
+		// void RemoveEntity()
 
 
 		// A planet can't be copied (it holds unique_ptrs), but it can be moved, so it can be stored in a vector.

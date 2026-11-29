@@ -2,11 +2,13 @@
 #include "ActionPathfind.hpp"
 #include "TileInfo.hpp"
 #include "ActionDestroyTile.hpp"
+#include "ActionPickUpItem.hpp"
 namespace cc
 {
     Human::Human()
     {
         type = HUMAN;
+        inventory.SetNumSlots(3);
     }
 
     sf::Vector2f Human::GetTexCoords()
@@ -38,36 +40,28 @@ namespace cc
                 };
                 newAction->SetParams(params);
                 SetCurrAction(newAction);
-                // currAction.reset(newAction);
                 walkingToTree = false;
+                destroyingTree = true;
             }else
             {
-                SetDefaultAction();
+                if (destroyingTree)
+                {
+                    ActionPickUpItem* newAction = new ActionPickUpItem();
+                    ActionPickUpItemParams params{
+                        .type = ItemData::ItemType::WOOD,
+                        .pickUpInFront = true,
+                        .direction = direction,
+                    };
+                    newAction->SetParams(params);
+                    SetCurrAction(newAction);
+                    walkingToTree = false;
+                    destroyingTree = false;
+                }else
+                {
+                    SetDefaultAction();
+                }
             }
         }
-        // if (currAction)
-        // {
-        //     currAction->Tick();
-        //     if (currAction->finished)
-        //     {
-        //         // sf::Vector2i prevGoal = ((ActionPathfind*)currAction.get())->GetGoal();
-        //         // sf::Vector2i newGoal = (prevGoal == sf::Vector2i{0,0}) ? sf::Vector2i(20,0) : sf::Vector2i(0,0);
-        //         // ActionPathfind* newAction = new ActionPathfind();
-        //         // ActionPathfindParams params{
-        //         //     .goalIsPosition = true,
-        //         //     .goalPos = newGoal
-        //         // };
-        //         // newAction->SetParams(params);
-        //         // // newAction->SetGoal(newGoal,false);
-        //         // currAction.reset(newAction);
-        //         // currAction->SetPointers(this);
-        //         currAction.reset();
-        //     }
-        // }
-        // else
-        // {
-            
-        // }
     }
 
     void Human::Serialize(Serializer &s)
@@ -77,6 +71,8 @@ namespace cc
         s.field("currAction", currAction);
         s.field("direction",direction);
         s.field("walkingToTree",walkingToTree);
+        s.field("destroyingTree",destroyingTree);
+        s.field("inventory",inventory);
     }
 
     HumanKnowledge *Human::FindKnowledge(int techId)

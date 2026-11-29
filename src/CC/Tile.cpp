@@ -14,6 +14,7 @@ namespace cc
         if (type == treeId)
         {
             Item *i = new Item();
+            i->itemData.amount = 1;
             i->position = (sf::Vector2f)(chunkPos * CHUNK_SIZE + subChunkPos);
             i->itemData.type = ItemData::WOOD;
             p->AddEntity(i);
@@ -22,6 +23,7 @@ namespace cc
         {
             uint64_t roll = p->rng() % 1000;
             Item *i = new Item();
+            i->itemData.amount = 1;
             i->position = (sf::Vector2f)(chunkPos * CHUNK_SIZE + subChunkPos);
             if (roll < 100) // 10% chance
             {
@@ -39,6 +41,7 @@ namespace cc
             if (roll < 300) // 30% chance
             {
                 Item *i = new Item();
+                i->itemData.amount = 1;
                 i->position = (sf::Vector2f)(chunkPos * CHUNK_SIZE + subChunkPos);
                 i->itemData.type = ItemData::FIBER;
                 p->AddEntity(i);

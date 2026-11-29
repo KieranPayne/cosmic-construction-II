@@ -10,7 +10,8 @@ namespace cc
     {
         NONE = 0,
         DESTROY_TILE,
-        PATHFIND
+        PATHFIND,
+        PICK_UP_ITEM
     };
     struct ActionContext
     {

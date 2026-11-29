@@ -11,6 +11,10 @@ namespace cc
     }
     void ActionDestroyTile::Tick()
     {
+        if (progress == 0)
+        {
+            context.human->direction = direction;
+        }
         static sf::Vector2i offsets[4]
         {
             {0,-1},

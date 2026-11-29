@@ -303,7 +303,8 @@ namespace cc
 	}
 	void Planet::Tick()
 	{
-		for (auto& e : entities)
+		entitiesToDelete = {};
+		for (auto &e : entities)
 		{
 			e->prevPosition = e->position;
 		}
@@ -327,6 +328,18 @@ namespace cc
 		{
 			MoveEntity(entitiesToMove[i], newPoses[i]);
 		}
+		for (int j = 0; j < entitiesToDelete.size(); j ++)
+		{
+			for (int i = 0; i < entities.size(); i ++)
+			{
+				if (entities[i].get() == entitiesToDelete[j])
+				{
+					entities.erase(entities.begin() + i);
+					break;
+				}
+			}
+		}
+		entitiesToDelete = {};
 	}
 	void Planet::MoveEntity(Entity *entity, sf::Vector2i newPos)
 	{
@@ -812,16 +825,16 @@ namespace cc
 		world->client->currInputBundle.entitiesAdded.push_back(std::unique_ptr<Entity>((Entity *)human));
 	}
 
-	void Planet::PlacePathfindHumanAtMouse(InputState& inputState)
+	void Planet::PlacePathfindHumanAtMouse(InputState &inputState)
 	{
 		int n = 1;
-		for (int i = 0; i < n; i ++)
+		for (int i = 0; i < n; i++)
 		{
 			// sf::Vector2i offset{(rand() % 10) - 5, (rand() % 10) - 5};
-			sf::Vector2i offset{0,0};
+			sf::Vector2i offset{0, 0};
 			sf::Vector2f worldPos = camera.ToWorldPos(inputState.mousePosition, window.get());
 			sf::Vector2i worldTilePos(floor((float)worldPos.x / TILE_SIZE), floor((float)worldPos.y / TILE_SIZE));
-			
+
 			worldTilePos += offset;
 			// sf::Vector2i worldChunkPos = TileToChunkPos(worldTilePos);
 			Human *human = new Human();
@@ -850,5 +863,47 @@ namespace cc
 		sf::Vector2i subChunkPos = tilePos - chunkPos * CHUNK_SIZE;
 		uint16_t type = it->second->tiles[subChunkPos.x][subChunkPos.y].type;
 		return !TileInfo::tileRegistry[type].solid;
+	}
+	std::vector<Entity *> Planet::GetEntitiesAtTile(sf::Vector2i tilePos)
+	{
+		std::vector<Entity *> result;
+
+		// floor division so negative tile coordinates land in the right chunk
+		static auto floorDiv = [](int a, int b)
+		{
+			int q = a / b;
+			if ((a % b != 0) && ((a < 0) != (b < 0)))
+				q--;
+			return q;
+		};
+		sf::Vector2i chunkPos(floorDiv(tilePos.x, CHUNK_SIZE), floorDiv(tilePos.y, CHUNK_SIZE));
+
+		// entities extend right/down from their position, so they can only reach this tile
+		// from this chunk or the ones to the left/above
+		for (int dx = -1; dx <= 0; dx++)
+		{
+			for (int dy = -1; dy <= 0; dy++)
+			{
+				auto it = chunks.find({chunkPos.x + dx, chunkPos.y + dy});
+				if (it == chunks.end())
+					continue;
+
+				for (Entity *e : it->second->entities)
+				{
+					bool overlapsX = e->position.x < tilePos.x + 1 && e->position.x + e->size.x > tilePos.x;
+					bool overlapsY = e->position.y < tilePos.y + 1 && e->position.y + e->size.y > tilePos.y;
+					if (overlapsX && overlapsY)
+						result.push_back(e);
+				}
+			}
+		}
+		return result;
+	}
+	void Planet::RemoveEntity(Entity* entity)
+	{
+		Chunk* c = chunks[entity->chunkPos].get();
+		c->RemoveEntity(entity);
+		entitiesToDelete.push_back(entity);
+		
 	}
 }
