@@ -11,6 +11,10 @@ namespace cc
     }
     void ActionDestroyTile::Tick()
     {
+        if (direction == 4)
+        {
+            direction = context.human->direction;
+        }
         if (progress == 0)
         {
             context.human->direction = direction;

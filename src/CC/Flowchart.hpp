@@ -4,6 +4,7 @@
 
 namespace cc
 {
+    class Human;
     class Flowchart
     {
         public:
@@ -16,7 +17,7 @@ namespace cc
         void StartTickingFlowchart();
         /*  tick all nodes in nodesRunning, if any finish then go through connections and add connected nodes
             if nodesRunning is empty, set finished to true*/
-        void Tick();
+        void Tick(Human* human);
         bool finishedTicking = true;
         void Serialize(Serializer& s);
         private:

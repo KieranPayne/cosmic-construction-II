@@ -1,0 +1,57 @@
+#pragma once
+#include "../PCH.hpp"
+#include "FlowchartNode.hpp"
+#include "Action.hpp"
+#include "ActionDestroyTile.hpp"
+#include "ActionPathfind.hpp"
+#include "ActionPickUpItem.hpp"
+#include "ActionWait.hpp"
+namespace cc
+{
+    using ActionParamsVariant = std::variant<
+        std::monostate,
+        ActionDestroyTileParams,
+        ActionPathfindParams,
+        ActionPickUpItemParams,
+        ActionWaitParams
+    >;
+
+    class FlowchartAction : public FlowchartNode
+    {
+    public:
+        ActionType actionType = ActionType::NONE;
+        ActionParamsVariant actionParams;
+        bool started = false;
+
+        FlowchartAction()
+        {
+            type = FlowchartNodeType::ACTION;
+            name = "Action";
+        }
+
+        template <typename ParamsT>
+        void SetAction(ActionType newType, const ParamsT& params)
+        {
+            actionType = newType;
+            actionParams = params;
+        }
+
+        void SetAction(ActionType newType)
+        {
+            actionType = newType;
+            actionParams = std::monostate{};
+        }
+
+        void Reset() override
+        {
+            FlowchartNode::Reset();
+            started = false;
+        }
+
+        void Tick(Human* human) override;
+        void Serialize(Serializer& s) override;
+
+    private:
+        Action* CreateConfiguredAction() const;
+    };
+}

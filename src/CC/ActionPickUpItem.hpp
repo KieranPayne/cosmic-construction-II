@@ -7,7 +7,14 @@ namespace cc
     {
         ItemData::ItemType type = ItemData::ItemType::NONE;
         bool pickUpInFront = false;
+        //set to 4 to keep humans current direction
         uint8_t direction = 0;
+        void Serialize(Serializer& s)
+        {
+            s.field("type",type);
+            s.field("pickUpInFront",pickUpInFront);
+            s.field("direction",direction);
+        }
     };
 
     class ActionPickUpItem : public Action

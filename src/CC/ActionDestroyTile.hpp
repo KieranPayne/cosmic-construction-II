@@ -5,7 +5,12 @@ namespace cc
 {
     struct ActionDestroyTileParams
     {
-        int direction;
+        //set to 4 to keep whatever the current direction of the human is
+        int direction = 0;
+        void Serialize(Serializer& s)
+        {
+            s.field("direction",direction);
+        }
     };
     class ActionDestroyTile : public Action
     {

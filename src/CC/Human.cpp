@@ -3,12 +3,52 @@
 #include "TileInfo.hpp"
 #include "ActionDestroyTile.hpp"
 #include "ActionPickUpItem.hpp"
+#include "FlowchartStartNode.hpp"
+#include "FlowchartAction.hpp"
 namespace cc
 {
     Human::Human()
     {
         type = HUMAN;
         inventory.SetNumSlots(3);
+        // tree chopping behaviour with flowcharts
+        auto *start = new FlowchartStartNode();
+
+        auto *walkToTree = new FlowchartAction();
+        walkToTree->SetAction(ActionType::PATHFIND, ActionPathfindParams{
+                                                        .goalIsPosition = false,
+                                                        .goalType = TileInfo::nameLookup["Tree"]->id});
+
+        auto *chopTree = new FlowchartAction();
+        chopTree->SetAction(ActionType::DESTROY_TILE, ActionDestroyTileParams{
+                                                          .direction = 4
+                                                      });
+
+        auto *pickUpWood = new FlowchartAction();
+        pickUpWood->SetAction(ActionType::PICK_UP_ITEM, ActionPickUpItemParams{
+                                                            .type = ItemData::ItemType::WOOD,
+                                                            .pickUpInFront = true,
+                                                            .direction = 4});
+
+        flowchart.AddNode(start);      // index 0
+        flowchart.AddNode(walkToTree); // index 1
+        flowchart.AddNode(chopTree);   // index 2
+        flowchart.AddNode(pickUpWood); // index 3
+
+        auto connect = [&](int from, int to)
+        {
+            auto *c = new FlowchartConnection();
+            c->inputIndex = from;
+            c->outputIndex = to;
+            flowchart.AddConnection(c);
+        };
+
+        connect(0, 1);
+        connect(1, 2);
+        connect(2, 3);
+        connect(3, 1); // Optional: loops back to walkToTree after picking up wood
+
+        flowchart.StartTickingFlowchart();
     }
 
     sf::Vector2f Human::GetTexCoords()
@@ -25,42 +65,13 @@ namespace cc
     }
     void Human::Tick()
     {
-        if (!currAction)
+        if (!flowchart.finishedTicking)
         {
-            SetDefaultAction();
+            flowchart.Tick(this);
         }
-        currAction->Tick();
-        if (currAction->finished)
+        if (currAction && !currAction->finished)
         {
-            if (walkingToTree)
-            {
-                ActionDestroyTile* newAction = new ActionDestroyTile();
-                ActionDestroyTileParams params{
-                    .direction = direction
-                };
-                newAction->SetParams(params);
-                SetCurrAction(newAction);
-                walkingToTree = false;
-                destroyingTree = true;
-            }else
-            {
-                if (destroyingTree)
-                {
-                    ActionPickUpItem* newAction = new ActionPickUpItem();
-                    ActionPickUpItemParams params{
-                        .type = ItemData::ItemType::WOOD,
-                        .pickUpInFront = true,
-                        .direction = direction,
-                    };
-                    newAction->SetParams(params);
-                    SetCurrAction(newAction);
-                    walkingToTree = false;
-                    destroyingTree = false;
-                }else
-                {
-                    SetDefaultAction();
-                }
-            }
+            currAction->Tick();
         }
     }
 
@@ -69,10 +80,9 @@ namespace cc
         Entity::Serialize(s);
         s.field("knowledge", knowledge);
         s.field("currAction", currAction);
-        s.field("direction",direction);
-        s.field("walkingToTree",walkingToTree);
-        s.field("destroyingTree",destroyingTree);
-        s.field("inventory",inventory);
+        s.field("direction", direction);
+        s.field("flowchart", flowchart);
+        s.field("inventory", inventory);
     }
 
     HumanKnowledge *Human::FindKnowledge(int techId)
@@ -134,17 +144,5 @@ namespace cc
         {
             currAction->SetPointers(this);
         }
-    }
-    void Human::SetDefaultAction()
-    {
-        static uint16_t treeType = TileInfo::nameLookup["Tree"]->id;
-        ActionPathfind* action = new ActionPathfind();
-        ActionPathfindParams params{
-            .goalIsPosition = false,
-            .goalType = treeType
-        };
-        action->SetParams(params);
-        SetCurrAction(action);
-        walkingToTree = true;
     }
 }

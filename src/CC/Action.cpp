@@ -4,6 +4,7 @@
 #include "Planet.hpp"
 #include "ActionPathfind.hpp"
 #include "ActionPickUpItem.hpp"
+#include "ActionWait.hpp"
 namespace cc
 {
     Action* Action::CreateActionFromType(ActionType type)
@@ -18,6 +19,8 @@ namespace cc
                 return new ActionPathfind();
             case ActionType::PICK_UP_ITEM:
                 return new ActionPickUpItem();
+            case ActionType::WAIT:
+                return new ActionWait();
         }
     }
     void Action::SetPointers(Human* human)

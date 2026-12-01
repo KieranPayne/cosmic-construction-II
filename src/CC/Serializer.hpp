@@ -500,7 +500,7 @@ namespace cc
         }
 
         template <typename T>
-        std::enable_if_t<!std::is_arithmetic_v<T> && !std::is_same_v<T, std::string> && !is_sfml_vector_v<T>>
+        std::enable_if_t<!std::is_arithmetic_v<T> && !std::is_enum_v<T> && !std::is_same_v<T, std::string> && !is_sfml_vector_v<T>>
         field(const std::string name, std::vector<T> &value)
         {
             if (format == Format::JSON)
@@ -550,6 +550,53 @@ namespace cc
                         T elem{};
                         elem.Serialize(*this);
                         value.push_back(std::move(elem));
+                    }
+                }
+            }
+        }
+
+        template <typename T>
+        std::enable_if_t<std::is_enum_v<T>>
+        field(const std::string name, std::vector<T> &value)
+        {
+            using Underlying = std::underlying_type_t<T>;
+            if (format == Format::JSON)
+            {
+                if (mode == Mode::WRITE)
+                {
+                    nlohmann::json arr = nlohmann::json::array();
+                    for (const auto &elem : value)
+                        arr.push_back(static_cast<Underlying>(elem));
+                    j_[name] = std::move(arr);
+                }
+                else
+                {
+                    if (!j_.contains(name))
+                        return;
+                    value.clear();
+                    for (const auto &elem : j_.at(name))
+                        value.push_back(static_cast<T>(elem.get<Underlying>()));
+                }
+            }
+            else // BINARY
+            {
+                if (mode == Mode::WRITE)
+                {
+                    uint32_t count = static_cast<uint32_t>(value.size());
+                    writeRaw(count);
+                    for (const auto &elem : value)
+                        writeRaw(static_cast<Underlying>(elem));
+                }
+                else
+                {
+                    uint32_t count = 0;
+                    readRaw(count);
+                    value.resize(count);
+                    for (auto &elem : value)
+                    {
+                        Underlying raw{};
+                        readRaw(raw);
+                        elem = static_cast<T>(raw);
                     }
                 }
             }

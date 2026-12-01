@@ -85,8 +85,8 @@ namespace cc
 		SendInputBundle();
 		Tick();
 		currInputBundle = InputBundle();
-
-		if (world->currentTick % 60 == 0)
+		
+		if (world->currentTick % TICKS_PER_STATE_CHECK == 0)
 		{
 			sf::Packet p;
 			p << (uint16_t)CSMessageType::STATE_CHECK;

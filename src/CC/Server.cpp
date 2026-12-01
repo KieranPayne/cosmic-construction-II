@@ -49,7 +49,7 @@ namespace cc
 
             Tick();
             timeSinceTick -= interval;
-            if (world->currentTick % 60 == 0)
+            if (world->currentTick % TICKS_PER_STATE_CHECK == 0)
             {
                 sf::Packet p;
                 world->GenerateStateCheck(p);

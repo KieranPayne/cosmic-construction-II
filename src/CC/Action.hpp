@@ -11,7 +11,8 @@ namespace cc
         NONE = 0,
         DESTROY_TILE,
         PATHFIND,
-        PICK_UP_ITEM
+        PICK_UP_ITEM,
+        WAIT
     };
     struct ActionContext
     {

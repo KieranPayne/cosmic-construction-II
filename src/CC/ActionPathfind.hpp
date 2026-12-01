@@ -8,6 +8,12 @@ namespace cc
         bool goalIsPosition = true;
         sf::Vector2i goalPos = {0,0};
         uint16_t goalType = 0;
+        void Serialize(Serializer& s)
+        {
+            s.field("goalIsPosition",goalIsPosition);
+            s.field("goalPos",goalPos);
+            s.field("goalType",goalType);
+        }
     };
     class ActionPathfind : public Action
     {

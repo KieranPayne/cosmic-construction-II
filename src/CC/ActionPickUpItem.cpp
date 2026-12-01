@@ -18,6 +18,10 @@ namespace cc
             {0,1},
             {-1,0}
         };
+        if (direction == 4)
+        {
+            direction = context.human->direction;
+        }
         if (pickUpInFront)
         {
             pos += offsets[direction];

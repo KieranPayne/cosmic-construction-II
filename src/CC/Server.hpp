@@ -5,6 +5,7 @@
 #include "World.hpp"
 #include "CommandSystem.hpp"
 #define TPS (60.f)
+#define TICKS_PER_STATE_CHECK (300)
 namespace cc
 {
     /**

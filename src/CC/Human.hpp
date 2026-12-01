@@ -3,6 +3,7 @@
 #include "Action.hpp"
 #include "HumanKnowledge.hpp"
 #include "Inventory.hpp"
+#include "Flowchart.hpp"
 namespace cc
 {
     /**
@@ -11,9 +12,8 @@ namespace cc
     class Human : public Entity
     {
     public:
+        Flowchart flowchart;
         uint8_t direction = 0;
-        bool walkingToTree = false;
-        bool destroyingTree = false;
         Inventory inventory;
         /// @brief Creates a human entity.
         Human();
@@ -31,7 +31,6 @@ namespace cc
         /// Everything this human knows about technologies, one entry per technology they have any knowledge of.
         std::vector<HumanKnowledge> knowledge;
         private:
-        void SetDefaultAction();
         std::unique_ptr<Action> currAction = std::unique_ptr<Action>(nullptr);
         /// @brief Finds this human's knowledge of a technology.
         /// @param techId Index of the technology in the knowledge database.

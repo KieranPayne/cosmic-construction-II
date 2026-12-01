@@ -137,6 +137,12 @@ namespace cc
         {
             chunkPos = TileToChunkPos(position);
         }
+        //sets both position and prevposition, useful for when setting the position for the first time
+        void TeleportToPosition(sf::Vector2f position)
+        {
+            this->position = position;
+            this->prevPosition = position;
+        }
     };
 
     /**

@@ -11,7 +11,7 @@ namespace cc
             type = FlowchartNodeType::START;
             name = "Start";
         }
-        void Tick()
+        void Tick(Human* human) override
         {
             finished = true;
         }

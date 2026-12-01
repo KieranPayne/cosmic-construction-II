@@ -1,43 +1,51 @@
 #pragma once
 #include "../PCH.hpp"
 #include "Serializer.hpp"
+
 namespace cc
 {
+    class Human;
+
     enum class FlowchartParameterType : uint8_t
     {
         NUMBER,
         COORDINATE,
         STRING
     };
+
     enum class FlowchartNodeType : uint16_t
     {
-        NONE,
-        START
+        NONE = 0,
+        START,
+        ACTION
     };
 
     class FlowchartNode
     {
-        public:
+    public:
         static FlowchartNode* CreateFlowchartNodeFromType(FlowchartNodeType type);
+
         FlowchartNodeType type = FlowchartNodeType::NONE;
         std::vector<FlowchartParameterType> parameters;
         std::string name = "";
         bool finished = false;
-        FlowchartNode()
+
+        FlowchartNode() = default;
+        virtual ~FlowchartNode() = default;
+
+        virtual void Reset()
         {
+            finished = false;
         }
+
         virtual void Serialize(Serializer& s)
         {
-            s.field("type",type);
-            s.field("parameters",parameters);
-            s.field("name",name);
-            s.field("finished",finished);
+            s.field("type", type);
+            s.field("parameters", parameters);
+            s.field("name", name);
+            s.field("finished", finished);
         }
-        virtual void Tick()
-        {
-            
-        }
-        virtual ~FlowchartNode() = default;
-    };
 
+        virtual void Tick(Human* human) {}
+    };
 }
