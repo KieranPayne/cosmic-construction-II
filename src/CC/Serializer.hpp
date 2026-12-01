@@ -6,6 +6,7 @@ namespace cc
 {
     class Entity;
     class Action;
+    class FlowchartNode;
 
     template <typename T>
     struct is_sfml_vector : std::false_type
@@ -777,11 +778,13 @@ namespace cc
             }
         }
 
-        // Implemented in Serializer.cpp to avoid circular include with Entity.hpp
+        // Implemented in Serializer.cpp to avoid circular includes
         void field(const std::string name, std::unique_ptr<Entity> &value);
         void field(const std::string name, std::vector<std::unique_ptr<Entity>> &value);
         void field(const std::string name, std::unique_ptr<Action> &value);
         void field(const std::string name, std::vector<std::unique_ptr<Action>> &value);
+        void field(const std::string name, std::unique_ptr<FlowchartNode> &value);
+        void field(const std::string name, std::vector<std::unique_ptr<FlowchartNode>> &value);
 
         nlohmann::json json() const { return j_; }
         std::vector<uint8_t> binary() const { return b_; }
@@ -806,5 +809,10 @@ namespace cc
             std::memcpy(&value, b_.data() + readPos_, sizeof(T));
             readPos_ += sizeof(T);
         }
+        template <typename BaseT, typename EnumT, typename FactoryFn>
+        void serializePolymorphic(const std::string &name, std::unique_ptr<BaseT> &value, FactoryFn factory, const char *typeName);
+
+        template <typename BaseT, typename EnumT, typename FactoryFn>
+        void serializePolymorphicVector(const std::string &name, std::vector<std::unique_ptr<BaseT>> &value, FactoryFn factory, const char *typeName);
     };
 }
