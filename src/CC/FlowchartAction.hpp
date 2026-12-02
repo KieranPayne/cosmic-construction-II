@@ -33,6 +33,8 @@ namespace cc
         void SetAction(ActionType newType, const ParamsT& params)
         {
             actionType = newType;
+            static std::string names[] = {"Action","Destroy Tile", "Pathfind", "Pick up", "Wait"};
+            name = names[(uint16_t)newType];
             actionParams = params;
         }
 
