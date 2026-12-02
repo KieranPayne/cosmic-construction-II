@@ -29,6 +29,7 @@ namespace cc
         std::vector<FlowchartParameterType> parameters;
         std::string name = "";
         bool finished = false;
+        sf::Vector2f position = {0.f,0.f};
 
         FlowchartNode() = default;
         virtual ~FlowchartNode() = default;
@@ -44,6 +45,7 @@ namespace cc
             s.field("parameters", parameters);
             s.field("name", name);
             s.field("finished", finished);
+            s.field("position",position);
         }
 
         virtual void Tick(Human* human) {}

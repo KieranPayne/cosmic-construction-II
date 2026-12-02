@@ -82,7 +82,21 @@ namespace cc
                 client->OnKnowledgeDatabaseUpdated();
             }
         }
+        if (bundle.flowchartsChanged.size() > 0)
+        {
+            for (int i = 0; i < planet->entities.size(); i ++)
+            {
+                for (int j = 0; j < bundle.flowchartsChanged.size(); j ++)
+                {
+                    if (planet->entities[i]->id == bundle.flowchartsChanged[j].humanId)
+                    {
+                        ((Human*)planet->entities[i].get())->flowchart = std::move(bundle.flowchartsChanged[j].flowchart);
+                    }
+                }
+            }
+        }
         GenerateChunksInView(&bundle.playerData);
+
     }
 
     void World::GenerateStateCheck(sf::Packet &packet)

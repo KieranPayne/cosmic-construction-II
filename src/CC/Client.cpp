@@ -51,6 +51,7 @@ namespace cc
 		// 	p->client = this;
 		// }
 		knowledgeGraph = std::make_unique<KnowledgeGraph>(renderTarget, world->knowledgeDatabase);
+		flowchartEditor = std::make_unique<FlowchartEditor>(renderTarget);
 	}
 
 	void Client::Tick()
@@ -108,6 +109,10 @@ namespace cc
 		{
 			currInputBundle.knowledgeDatabaseChanged = std::make_unique<KnowledgeDatabase>(world->knowledgeDatabase);
 		}
+		if (flowchartEditor->ConsumeFlowchartDirty())
+		{
+			currInputBundle.flowchartsChanged.push_back(flowchartEditor->BuildFlowchartChange());
+		}
 
 		const double tickInterval = 1.0 / static_cast<double>(std::max(1.f, TPS));
 		const uint64_t targetBufferTicks = (server != nullptr) ? 1 : 2;
@@ -159,8 +164,38 @@ namespace cc
 		if (!ImGui::GetIO().WantCaptureKeyboard && inputState.Pressed(sf::Keyboard::Key::K))
 		{
 			showingKnowledgeGraph = !showingKnowledgeGraph;
+			if (showingKnowledgeGraph)
+				showingFlowchartEditor = false;
 			if (!showingKnowledgeGraph && SaveManager::debuggingKnowledgeGraph)
 				knowledgeGraph->SaveToFile();
+		}
+
+		if (!ImGui::GetIO().WantCaptureKeyboard && inputState.Pressed(sf::Keyboard::Key::F))
+		{
+			if (showingFlowchartEditor)
+			{
+				// Close and push the edited flowchart into the lockstep input bundle
+				currInputBundle.flowchartsChanged.push_back(flowchartEditor->BuildFlowchartChange());
+				flowchartEditor->ConsumeFlowchartDirty();
+				showingFlowchartEditor = false;
+			}
+			else if (!paused && !showingKnowledgeGraph)
+			{
+				Planet *planet = world->planets[activePlanet].get();
+				uint64_t hoveredId = planet->GetHoveredHumanId(inputState, renderTarget);
+				if (hoveredId != 0)
+				{
+					for (auto &e : planet->entities)
+					{
+						if (e->id == hoveredId && e->type == Entity::HUMAN)
+						{
+							flowchartEditor->OpenForHuman(static_cast<Human *>(e.get()));
+							showingFlowchartEditor = true;
+							break;
+						}
+					}
+				}
+			}
 		}
 
 		if (paused)
@@ -170,6 +205,11 @@ namespace cc
 		else if (showingKnowledgeGraph)
 		{
 			knowledgeGraph->Update(deltaTime, inputState);
+			DrawLogWindow();
+		}
+		else if (showingFlowchartEditor)
+		{
+			flowchartEditor->Update(deltaTime, inputState);
 			DrawLogWindow();
 		}
 		else
@@ -194,6 +234,10 @@ namespace cc
 		if (showingKnowledgeGraph)
 		{
 			knowledgeGraph->Render(inputState);
+		}
+		else if (showingFlowchartEditor)
+		{
+			flowchartEditor->Render(inputState);
 		}
 		else
 		{

@@ -5,6 +5,7 @@
 #include "TileEntity.hpp"
 #include "Entity.hpp"
 #include "KnowledgeDatabase.hpp"
+#include "Flowchart.hpp"
 namespace cc
 {
     struct TileChange
@@ -31,6 +32,12 @@ namespace cc
         std::string playerUsername = "";
         void Serialize(Serializer& s);
     };
+    struct FlowchartChange
+    {
+        uint64_t humanId = 0;
+        Flowchart flowchart;
+        void Serialize(Serializer& s);
+    };
     class InputBundle
     {
         public:
@@ -43,6 +50,7 @@ namespace cc
         std::vector<int> changeIndices;
         std::vector<ChatMessage> chatMessages;
         std::unique_ptr<KnowledgeDatabase> knowledgeDatabaseChanged = nullptr;
+        std::vector<FlowchartChange> flowchartsChanged;
         InputBundle();
         void Serialize(Serializer& s);
     };

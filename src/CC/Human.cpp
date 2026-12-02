@@ -13,22 +13,25 @@ namespace cc
         inventory.SetNumSlots(3);
         // tree chopping behaviour with flowcharts
         auto *start = new FlowchartStartNode();
-
+        float scale = 5.f;
+        start->position = {-50.f * scale,50.f * scale};
         auto *walkToTree = new FlowchartAction();
         walkToTree->SetAction(ActionType::PATHFIND, ActionPathfindParams{
                                                         .goalIsPosition = false,
                                                         .goalType = TileInfo::nameLookup["Tree"]->id});
-
+        walkToTree->position = {0.f * scale,50.f * scale};
         auto *chopTree = new FlowchartAction();
         chopTree->SetAction(ActionType::DESTROY_TILE, ActionDestroyTileParams{
                                                           .direction = 4
                                                       });
+        chopTree->position = {40.f * scale,80.f * scale};
 
         auto *pickUpWood = new FlowchartAction();
         pickUpWood->SetAction(ActionType::PICK_UP_ITEM, ActionPickUpItemParams{
                                                             .type = ItemData::ItemType::WOOD,
                                                             .pickUpInFront = true,
                                                             .direction = 4});
+        pickUpWood->position = {0.f * scale,120.f * scale};
 
         flowchart.AddNode(start);      // index 0
         flowchart.AddNode(walkToTree); // index 1

@@ -328,9 +328,9 @@ namespace cc
 		{
 			MoveEntity(entitiesToMove[i], newPoses[i]);
 		}
-		for (int j = 0; j < entitiesToDelete.size(); j ++)
+		for (int j = 0; j < entitiesToDelete.size(); j++)
 		{
-			for (int i = 0; i < entities.size(); i ++)
+			for (int i = 0; i < entities.size(); i++)
 			{
 				if (entities[i].get() == entitiesToDelete[j])
 				{
@@ -899,11 +899,38 @@ namespace cc
 		}
 		return result;
 	}
-	void Planet::RemoveEntity(Entity* entity)
+	void Planet::RemoveEntity(Entity *entity)
 	{
-		Chunk* c = chunks[entity->chunkPos].get();
+		Chunk *c = chunks[entity->chunkPos].get();
 		c->RemoveEntity(entity);
 		entitiesToDelete.push_back(entity);
-		
+	}
+	uint64_t Planet::GetHoveredHumanId(InputState& inputState, sf::RenderTarget* target)
+	{
+		// if (!window)
+		// 	return 0;
+
+		sf::Vector2f worldPos = camera.ToWorldPos(inputState.mousePosition,target);
+		sf::Vector2f mouseTilePos = worldPos / (float)TILE_SIZE;
+
+		uint64_t lowestId = 0;
+		for (const auto &e : entities)
+		{
+			if (e->type != Entity::HUMAN)
+				continue;
+
+			bool touchingX = mouseTilePos.x >= e->position.x && mouseTilePos.x <= e->position.x + e->size.x;
+			bool touchingY = mouseTilePos.y >= e->position.y && mouseTilePos.y <= e->position.y + e->size.y;
+
+			if (touchingX && touchingY)
+			{
+				if (lowestId == 0 || e->id < lowestId)
+				{
+					lowestId = e->id;
+				}
+			}
+		}
+
+		return lowestId;
 	}
 }

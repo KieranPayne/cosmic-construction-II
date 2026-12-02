@@ -7,6 +7,7 @@
 #include "World.hpp"
 #include "KnowledgeGraph.hpp"
 #include "KnowledgeDatabase.hpp"
+#include "FlowchartEditor.hpp"
 namespace cc
 {
     /**
@@ -195,6 +196,8 @@ namespace cc
         // --- UNDOCUMENTED STUFF ---
         std::unique_ptr<KnowledgeGraph> knowledgeGraph;
         bool showingKnowledgeGraph = false;
+        std::unique_ptr<FlowchartEditor> flowchartEditor;
+        bool showingFlowchartEditor = false;
         double simAccumulator = 0.0;
         bool bufferingTicks = true;
         float renderAlpha = 1.0f;

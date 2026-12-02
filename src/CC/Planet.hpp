@@ -214,8 +214,8 @@ namespace cc
 
 		bool IsTileWalkable(sf::Vector2i tilePos);
 		std::vector<Entity *> GetEntitiesAtTile(sf::Vector2i tilePos);
-		// void RemoveEntity()
-
+		//returns 0 if no humans being hovered
+		uint64_t GetHoveredHumanId(InputState& inputState, sf::RenderTarget* target);
 
 		// A planet can't be copied (it holds unique_ptrs), but it can be moved, so it can be stored in a vector.
 		Planet(const Planet &) = delete;
