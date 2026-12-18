@@ -1,0 +1,61 @@
+<rml>
+<head>
+	<title>Cosmic Construction II</title>
+	<link type="text/rcss" href="main_menu.rcss"/>
+</head>
+<body>
+	<!-- Title Screen -->
+	<div id="screen_title" class="screen center-col">
+		<h1 class="title">Cosmic Construction II</h1>
+		<button id="btn_host" class="menu-btn">Host</button>
+		<button id="btn_join" class="menu-btn">Join</button>
+		<button id="btn_quick_start" class="menu-btn">Quick Start</button>
+	</div>
+
+	<!-- Host Menu -->
+	<div id="screen_host" class="screen center-col hidden">
+		<h1 class="title">Host Game</h1>
+		<button id="btn_new_game" class="menu-btn">New Game</button>
+		<button id="btn_load_game" class="menu-btn">Load Game</button>
+		<button id="btn_host_back" class="back-btn">Back</button>
+	</div>
+
+	<!-- New Game Menu -->
+	<div id="screen_new_game" class="screen center-col hidden">
+		<h2 class="subtitle">New Game</h2>
+		<div class="input-wrap">
+			<input id="input_save_name" class="text-input" type="text"/>
+			<div id="placeholder_save_name" class="input-placeholder">New Save</div>
+		</div>
+		<div class="label">Seed:</div>
+		<div class="input-wrap">
+			<input id="input_seed" class="text-input" type="text"/>
+		</div>
+		<div class="row">
+			<button id="btn_new_done" class="small-btn">Done</button>
+			<button id="btn_new_back" class="small-btn">Back</button>
+		</div>
+	</div>
+
+	<!-- Load Game Menu -->
+	<div id="screen_load_game" class="screen load-screen hidden">
+		<h2 class="subtitle">Load Game</h2>
+		<div id="save_list" class="save-list"></div>
+		<button id="btn_load_back" class="back-btn">Back</button>
+	</div>
+
+	<!-- Join Game Menu -->
+	<div id="screen_join" class="screen center-col hidden">
+		<h1 class="title">Join Game</h1>
+		<div class="input-wrap">
+			<input id="input_ip" class="text-input" type="text"/>
+			<div id="placeholder_ip" class="input-placeholder">IP Address (e.g. 127.0.0.1)</div>
+		</div>
+		<div class="row">
+			<button id="btn_connect" class="small-btn">Connect</button>
+			<button id="btn_join_back" class="small-btn">Back</button>
+		</div>
+		<div id="connect_error" class="error hidden"></div>
+	</div>
+</body>
+</rml>
