@@ -104,7 +104,10 @@ int main()
 		std::cerr << "Failed to load font for RmlUi!" << std::endl;
 	}
 	// ---------------------------
-
+	if (Rml::ElementDocument *doc = rmlContext->LoadDocument("content/resources/ui/test.rml"))
+	{
+		doc->Show();
+	}
 	Input input;
 	cc::UsernameMenu *usernameMenu = new cc::UsernameMenu(window.get());
 	if (usernameMenu->CheckForExisting())
