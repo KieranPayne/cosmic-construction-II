@@ -16,6 +16,7 @@
 #include <RmlUi/Debugger.h>
 #include "RmlUi_Backend/RmlUi_Platform_SFML.h"
 #include "RmlUi_Backend/RmlUi_Renderer_GL3.h"
+#include "DefaultFont.hpp"
 
 // a unique pointer to the window object; this is unique to prevent accidentally creating multiple windows
 std::unique_ptr<sf::RenderWindow> window;
@@ -28,11 +29,12 @@ Kosmic::Macro macro;
 
 // Global RmlUi context (also declare `extern Rml::Context *rmlContext;` in Main.hpp)
 Rml::Context *rmlContext = nullptr;
-
+sf::Font defaultFont;
 // the main procedure that runs the program
 int main()
 {
 	srand(time(NULL));
+	defaultFont.openFromFile("content/resources/fonts/default font.ttf");
 	sf::ContextSettings settings;
 	settings.antiAliasingLevel = 2;
 	window = std::make_unique<sf::RenderWindow>(

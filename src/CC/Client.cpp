@@ -86,7 +86,7 @@ namespace cc
 		SendInputBundle();
 		Tick();
 		currInputBundle = InputBundle();
-		
+
 		if (world->currentTick % TICKS_PER_STATE_CHECK == 0)
 		{
 			sf::Packet p;
@@ -156,45 +156,65 @@ namespace cc
 						  ? 1.0f
 						  : std::clamp(static_cast<float>(simAccumulator / tickInterval), 0.0f, 1.0f);
 
-		if (inputState.Pressed(sf::Keyboard::Key::Escape))
+		bool editorCapturedInput = false;
+		if (!paused && !showingKnowledgeGraph && showingFlowchartEditor)
 		{
-			paused = !paused;
+			editorCapturedInput = flowchartEditor->Update(deltaTime, inputState);
 		}
 
-		if (!ImGui::GetIO().WantCaptureKeyboard && inputState.Pressed(sf::Keyboard::Key::K))
+		if (!editorCapturedInput)
 		{
-			showingKnowledgeGraph = !showingKnowledgeGraph;
-			if (showingKnowledgeGraph)
-				showingFlowchartEditor = false;
-			if (!showingKnowledgeGraph && SaveManager::debuggingKnowledgeGraph)
-				knowledgeGraph->SaveToFile();
-		}
-
-		if (!ImGui::GetIO().WantCaptureKeyboard && inputState.Pressed(sf::Keyboard::Key::F))
-		{
-			if (showingFlowchartEditor)
+			if (inputState.Pressed(sf::Keyboard::Key::Escape))
 			{
-				// Close and push the edited flowchart into the lockstep input bundle
-				currInputBundle.flowchartsChanged.push_back(flowchartEditor->BuildFlowchartChange());
-				flowchartEditor->ConsumeFlowchartDirty();
-				showingFlowchartEditor = false;
+				paused = !paused;
 			}
-			else if (!paused && !showingKnowledgeGraph)
+
+			if (!ImGui::GetIO().WantCaptureKeyboard && inputState.Pressed(sf::Keyboard::Key::K))
 			{
-				Planet *planet = world->planets[activePlanet].get();
-				uint64_t hoveredId = planet->GetHoveredHumanId(inputState, renderTarget);
-				if (hoveredId != 0)
+				showingKnowledgeGraph = !showingKnowledgeGraph;
+				if (showingKnowledgeGraph)
 				{
-					for (auto &e : planet->entities)
+					showingFlowchartEditor = false;
+					flowchartEditor->Hide();
+				}
+				if (!showingKnowledgeGraph && SaveManager::debuggingKnowledgeGraph)
+					knowledgeGraph->SaveToFile();
+			}
+
+			if (!ImGui::GetIO().WantCaptureKeyboard && inputState.Pressed(sf::Keyboard::Key::F))
+			{
+				if (showingFlowchartEditor)
+				{
+					// Close and push the edited flowchart into the lockstep input bundle
+					currInputBundle.flowchartsChanged.push_back(flowchartEditor->BuildFlowchartChange());
+					flowchartEditor->ConsumeFlowchartDirty();
+					showingFlowchartEditor = false;
+					flowchartEditor->Hide();
+				}
+				else if (!paused && !showingKnowledgeGraph)
+				{
+					Planet *planet = world->planets[activePlanet].get();
+					uint64_t hoveredId = planet->GetHoveredHumanId(inputState, renderTarget);
+					if (hoveredId != 0)
 					{
-						if (e->id == hoveredId && e->type == Entity::HUMAN)
+						for (auto &e : planet->entities)
 						{
-							flowchartEditor->OpenForHuman(static_cast<Human *>(e.get()));
-							showingFlowchartEditor = true;
-							break;
+							if (e->id == hoveredId && e->type == Entity::HUMAN)
+							{
+								flowchartEditor->OpenForHuman(static_cast<Human *>(e.get()));
+								showingFlowchartEditor = true;
+								break;
+							}
 						}
 					}
 				}
+			}
+
+			// debug shortcut: place a test image made of tiles
+			if (inputState.Pressed(sf::Keyboard::Key::I))
+			{
+				std::string path = "content/resources/images/herbert.png";
+				world->planets[activePlanet]->MakeImageFromTiles(path, {30, 30}, 150);
 			}
 		}
 
@@ -209,19 +229,12 @@ namespace cc
 		}
 		else if (showingFlowchartEditor)
 		{
-			flowchartEditor->Update(deltaTime, inputState);
 			DrawLogWindow();
 		}
 		else
 		{
 			world->planets[activePlanet]->VisibleUpdate(renderTarget, inputState, deltaTime);
 			DrawLogWindow();
-		}
-		// debug shortcut: place a test image made of tiles
-		if (inputState.Pressed(sf::Keyboard::Key::I))
-		{
-			std::string path = "content/resources/images/herbert.png";
-			world->planets[activePlanet]->MakeImageFromTiles(path, {30, 30}, 150);
 		}
 	}
 
