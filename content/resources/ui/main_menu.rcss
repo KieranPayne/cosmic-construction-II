@@ -5,7 +5,7 @@ body {
 	padding: 0;
 	background-color: #141418;
 	color: #f0f0f5;
-	font-family: "Noto Sans";
+	font-family: "Jokerman";
 }
 
 .screen {

@@ -29,9 +29,9 @@ public:
 		Text,
 		Password,
 		Number,
+		Integer,
 		Email
 	};
-
 	// What the field wants to swallow this frame.
 	struct Capture
 	{
@@ -69,16 +69,17 @@ public:
 	void SetType(Type type)
 	{
 		type_ = type;
-		value_ = Sanitize(value_);
+		value_ = Normalize(Sanitize(value_));
 		caret_ = anchor_ = std::min(caret_, value_.size());
 		xsDirty_ = true;
 	}
+
 	Type GetType() const { return type_; }
 
 	// Like input.value = "...": does not fire onInput/onChange.
 	void SetValue(const std::string &value)
 	{
-		value_ = Sanitize(value);
+		value_ = Normalize(Sanitize(value));
 		caret_ = anchor_ = value_.size();
 		xsDirty_ = true;
 		undo_.clear();
@@ -231,6 +232,23 @@ public:
 				return false;
 			}
 		}
+		if (type_ == Type::Integer)
+		{
+			char *end = nullptr;
+			long long v = std::strtoll(value_.c_str(), &end, 10);
+			if (end == value_.c_str() || *end != '\0')
+			{
+				return false;
+			}
+			if (min_ && static_cast<double>(v) < *min_)
+			{
+				return false;
+			}
+			if (max_ && static_cast<double>(v) > *max_)
+			{
+				return false;
+			}
+		}	
 		return true;
 	}
 
@@ -579,7 +597,17 @@ private:
 		return i;
 	}
 
-	// Strips control characters; for number fields also anything that can't be part of a number.
+	static bool IsIntegerType(Type type)
+	{
+		return type == Type::Integer;
+	}
+
+	static bool IsNumericType(Type type)
+	{
+		return type == Type::Number || type == Type::Integer;
+	}
+
+	// Strips control characters; for numeric fields also anything invalid for that type.
 	std::string Sanitize(const std::string &s) const
 	{
 		std::string out;
@@ -591,6 +619,10 @@ private:
 			{
 				continue;
 			}
+			if (type_ == Type::Integer && !std::isdigit(u))
+			{
+				continue;
+			}
 			if (type_ == Type::Number && !std::strchr("0123456789+-.eE", c))
 			{
 				continue;
@@ -598,6 +630,120 @@ private:
 			out.push_back(c);
 		}
 		return out;
+	}
+
+	// Normalizes type-specific formatting (e.g., strips leading zeros on integers)
+	// and enforces maxLength_.
+	std::string Normalize(std::string s, size_t *strippedLeading = nullptr) const
+	{
+		if (strippedLeading)
+		{
+			*strippedLeading = 0;
+		}
+		if (type_ == Type::Integer && s.size() > 1)
+		{
+			const size_t firstNonZero = s.find_first_not_of('0');
+			const size_t stripCount = (firstNonZero == std::string::npos) ? (s.size() - 1) : firstNonZero;
+			if (stripCount > 0)
+			{
+				s.erase(0, stripCount);
+				if (strippedLeading)
+				{
+					*strippedLeading = stripCount;
+				}
+			}
+		}
+		if (maxLength_ && s.size() > *maxLength_)
+		{
+			s.resize(*maxLength_);
+		}
+		return s;
+	}
+
+	void ReplaceSelection(const std::string &text, int kind)
+	{
+		const std::string ins = Sanitize(text);
+		const size_t lo = GetSelectionStart();
+		const size_t hi = GetSelectionEnd();
+		if (ins.empty() && lo == hi)
+		{
+			return;
+		}
+
+		std::string next = value_;
+		next.replace(lo, hi - lo, ins);
+
+		size_t strippedLeading = 0;
+		next = Normalize(std::move(next), &strippedLeading);
+
+		const size_t rawCaret = lo + ins.size();
+		const size_t nextCaret = std::min(next.size(), rawCaret > strippedLeading ? rawCaret - strippedLeading : 0);
+
+		if (next == value_ && nextCaret == caret_ && nextCaret == anchor_)
+		{
+			return;
+		}
+
+		PushUndo(kind);
+		value_ = std::move(next);
+		caret_ = anchor_ = nextCaret;
+		Modified();
+	}
+
+	void StepNumber(int direction)
+	{
+		if (readOnly_)
+		{
+			return;
+		}
+		if (type_ == Type::Integer)
+		{
+			char *end = nullptr;
+			long long cur = std::strtoll(value_.c_str(), &end, 10);
+			if (value_.empty() || end == value_.c_str() || *end != '\0')
+			{
+				cur = 0;
+			}
+			const long long step = std::max(1LL, static_cast<long long>(std::llround(step_)));
+			const long long minVal = min_ ? static_cast<long long>(std::ceil(*min_)) : 0LL;
+			long long next = std::max(minVal, cur + direction * step);
+			if (max_)
+			{
+				next = std::min(next, static_cast<long long>(std::floor(*max_)));
+			}
+			std::string formatted = std::to_string(next);
+			if (maxLength_ && formatted.size() > *maxLength_)
+			{
+				return;
+			}
+			PushUndo(3);
+			value_ = std::move(formatted);
+			caret_ = anchor_ = value_.size();
+			Modified();
+			return;
+		}
+
+		char *end = nullptr;
+		double cur = std::strtod(value_.c_str(), &end);
+		if (value_.empty() || end == value_.c_str() || *end != '\0')
+		{
+			cur = 0.0;
+		}
+		double next = cur + direction * step_;
+		if (min_)
+		{
+			next = std::max(next, *min_);
+		}
+		if (max_)
+		{
+			next = std::min(next, *max_);
+		}
+		char buf[64];
+		std::snprintf(buf, sizeof(buf), "%.15g", next);
+		PushUndo(3);
+		value_ = buf;
+		caret_ = anchor_ = value_.size();
+		Modified();
 	}
 
 	// --------------------------------------------------------------- editing
@@ -648,58 +794,6 @@ private:
 		}
 	}
 
-	void ReplaceSelection(const std::string &text, int kind)
-	{
-		std::string ins = Sanitize(text);
-		const size_t lo = GetSelectionStart();
-		const size_t hi = GetSelectionEnd();
-		if (maxLength_)
-		{
-			size_t remaining = value_.size() - (hi - lo);
-			size_t room = *maxLength_ > remaining ? *maxLength_ - remaining : 0;
-			if (ins.size() > room)
-			{
-				ins.resize(room);
-			}
-		}
-		if (ins.empty() && lo == hi)
-		{
-			return;
-		}
-		PushUndo(kind);
-		value_.replace(lo, hi - lo, ins);
-		caret_ = anchor_ = lo + ins.size();
-		Modified();
-	}
-
-	void StepNumber(int direction)
-	{
-		if (readOnly_)
-		{
-			return;
-		}
-		char *end = nullptr;
-		double cur = std::strtod(value_.c_str(), &end);
-		if (value_.empty() || end == value_.c_str() || *end != '\0')
-		{
-			cur = 0.0;
-		}
-		double next = cur + direction * step_;
-		if (min_)
-		{
-			next = std::max(next, *min_);
-		}
-		if (max_)
-		{
-			next = std::min(next, *max_);
-		}
-		char buf[64];
-		std::snprintf(buf, sizeof(buf), "%.15g", next);
-		PushUndo(3);
-		value_ = buf;
-		caret_ = anchor_ = value_.size();
-		Modified();
-	}
 
 	void MouseDown(sf::Vector2f pos, float textX, bool shift)
 	{
