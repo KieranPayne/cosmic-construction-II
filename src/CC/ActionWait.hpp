@@ -1,11 +1,19 @@
 #pragma once
 #include "Action.hpp"
+#include "FlowchartParam.hpp"
 
 namespace cc
 {
     struct ActionWaitParams
     {
-        int ticks = 0;
+        Param<int> ticks = 0;
+
+        std::vector<ParamDescriptor> GetParamDescriptors()
+        {
+            return {
+                ParamDescriptor::Int("Ticks", ParamDescriptor::IntTarget::From(ticks)),
+            };
+        }
 
         void Serialize(Serializer& s)
         {

@@ -138,6 +138,12 @@ namespace cc
                float headLength = 20.f,
                float headWidth = 16.f);
 
+    void DrawLine(sf::RenderTarget* target,
+            sf::Vector2f start,
+            sf::Vector2f end,
+            sf::Color color = sf::Color::White,
+            float thickness = 6.f);
+
     void AppendSerializerToPacket(sf::Packet& packet, Serializer& s);
     Serializer ReadSerializerFromPacket(sf::Packet& packet);
 

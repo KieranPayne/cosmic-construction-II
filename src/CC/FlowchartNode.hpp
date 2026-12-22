@@ -1,6 +1,7 @@
 #pragma once
 #include "../PCH.hpp"
 #include "Serializer.hpp"
+#include "FlowchartParam.hpp"
 
 namespace cc
 {
@@ -33,6 +34,11 @@ namespace cc
 
         FlowchartNode() = default;
         virtual ~FlowchartNode() = default;
+
+        virtual std::vector<ParamDescriptor> GetParamDescriptors()
+        {
+            return {};
+        }
 
         virtual void Reset()
         {

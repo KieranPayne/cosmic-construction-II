@@ -44,6 +44,8 @@ namespace cc
             actionParams = std::monostate{};
         }
 
+        std::vector<ParamDescriptor> GetParamDescriptors() override;
+
         void Reset() override
         {
             FlowchartNode::Reset();
@@ -54,6 +56,6 @@ namespace cc
         void Serialize(Serializer& s) override;
 
     private:
-        Action* CreateConfiguredAction() const;
+        Action* CreateConfiguredAction(Human* human) const;
     };
 }

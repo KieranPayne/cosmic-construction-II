@@ -10,6 +10,7 @@
 #include "Human.hpp"
 #include "InputBundle.hpp"
 
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <string>
@@ -25,12 +26,24 @@ namespace cc
     class FlowchartEditor
     {
     public:
-        enum class ValueType
+        using ValueType = FlowchartValueType;
+
+        enum class ConnectionBendKind
         {
-            INT,
-            BOOL,
-            DIRECTION,
-            COORDINATE
+            User,
+            Pathfinding
+        };
+
+        struct ConnectionWaypoint
+        {
+            sf::Vector2f position{0.f, 0.f};
+            ConnectionBendKind kind = ConnectionBendKind::Pathfinding;
+            std::size_t userSegmentIndex = 0;
+        };
+
+        struct RoutedConnection
+        {
+            std::vector<ConnectionWaypoint> waypoints;
         };
 
         struct ScreenTransform
@@ -51,7 +64,6 @@ namespace cc
 
         struct ParamSlot
         {
-            // Foundation for Scratch-style variable/reporter pills docked into a slot.
             struct Binding
             {
                 enum class Kind
@@ -74,15 +86,15 @@ namespace cc
             Binding binding;
 
             explicit ParamSlot(std::string label = "", ValueType type = ValueType::INT);
+            static ParamSlot FromDescriptor(const ParamDescriptor &descriptor);
             static ParamSlot Coordinate(std::string label = "", sf::Vector2i initial = {0, 0});
+
+            void RebindTarget(const ParamDescriptor::Target &target);
 
             bool IsComposite() const { return !subSlots.empty(); }
             bool HasBoundValue() const { return binding.kind != Binding::Kind::Literal; }
-            void ClearBinding()
-            {
-                binding = Binding{};
-                MarkDirty();
-            }
+            void BindVariable(const std::string &varName, std::string displayLabel = {});
+            void ClearBinding();
 
             void MarkDirty() { dirty_ = true; }
             bool ConsumeDirty();
@@ -90,7 +102,7 @@ namespace cc
             void SetDropHighlighted(bool highlighted) { dropHighlighted_ = highlighted; }
             bool IsDropHighlighted() const { return dropHighlighted_; }
 
-            // Typed value accessors
+            // Typed value accessors (sync both UI widget and underlying node Param<T>)
             void SetInt(int value);
             int GetInt() const;
             void SetBool(bool value);
@@ -119,11 +131,17 @@ namespace cc
         private:
             using LiteralWidget = std::variant<std::monostate, TextInput, Checkbox, Dropdown>;
             LiteralWidget widget_;
+            ParamDescriptor::Target target_;
 
             sf::Vector2f screenPos_{0.f, 0.f};
             sf::Vector2f labelScreenPos_{0.f, 0.f};
             bool dirty_ = false;
             bool dropHighlighted_ = false;
+
+            std::string *GetBoundVarNamePtr() const;
+            void SyncFromTarget();
+            void WriteIntToTarget(int value);
+            void WriteBoolToTarget(bool value);
         };
 
         struct EditorNode
@@ -134,12 +152,19 @@ namespace cc
 
             explicit EditorNode(FlowchartNode *node) : node(node) {}
 
+            sf::Vector2f GetInputPinPosition() const;
+            sf::Vector2f GetOutputPinPosition() const;
+            bool IsInputPinHit(sf::Vector2f worldPos, float radius) const;
+            bool IsOutputPinHit(sf::Vector2f worldPos, float radius) const;
+
             ParamSlot *FindSlotAt(sf::Vector2f worldPos, std::optional<ValueType> requiredType = std::nullopt);
             const ParamSlot *FindSlotAt(sf::Vector2f worldPos, std::optional<ValueType> requiredType = std::nullopt) const;
 
-            bool SyncWithNode(const FlowchartEditor &editor);
+            void RebuildSlots();
+            bool SyncWithNode();
             void UpdateLayout(const FlowchartEditor &editor, const ScreenTransform &transform);
-            void Render(const FlowchartEditor &editor, const ScreenTransform &transform) const;
+            void Render(const FlowchartEditor &editor, const ScreenTransform &transform,
+                        bool highlightInputPin = false, bool highlightOutputPin = false) const;
         };
 
         struct NodeEditorDefinition
@@ -152,17 +177,33 @@ namespace cc
             std::function<std::string(const FlowchartNode &)> getDisplayName;
             std::function<std::unique_ptr<FlowchartNode>()> create;
             std::function<std::unique_ptr<FlowchartNode>(const FlowchartNode &)> clone;
-            std::function<std::vector<ParamSlot>(const FlowchartNode &)> buildSlots;
-            std::function<void(FlowchartNode &, const std::vector<ParamSlot> &)> applySlots;
         };
 
         static void RegisterNodeDefinition(NodeEditorDefinition definition);
 
     private:
+        struct PendingConnection
+        {
+            int outputNodeIndex = -1;
+            std::vector<sf::Vector2f> bendPoints;
+            RoutedConnection routed;
+            bool draggedAwayFromPin = false;
+        };
+
         bool flowchartDirty = false;
+        bool routesDirty = false;
         uint64_t targetHumanId = 0;
+        Human *targetHuman = nullptr;
         Flowchart workingFlowchart;
         std::vector<EditorNode> editorNodes;
+        std::vector<RoutedConnection> routedConnections;
+
+        FlowchartNode *draggedNode = nullptr;
+        sf::Vector2f dragOffset{0.f, 0.f};
+
+        std::optional<PendingConnection> pendingConnection;
+        std::optional<int> hoveredInputNodeIndex;
+        std::optional<int> hoveredOutputNodeIndex;
 
         Camera camera;
         sf::RenderTarget *renderTarget = nullptr;
@@ -172,8 +213,28 @@ namespace cc
         sf::Color GetNodeColor(const FlowchartNode &node) const;
 
         ScreenTransform ComputeScreenTransform() const;
+        sf::Vector2f ScreenToWorld(sf::Vector2i screenPos);
         void SyncNodeLayouts();
+        void EnsureRoutesUpdated();
+
+        int FindNodeIndexAt(sf::Vector2f worldPos) const;
+        int FindInputPinNodeAt(sf::Vector2f worldPos) const;
+        int FindOutputPinNodeAt(sf::Vector2f worldPos) const;
+        void UpdateHoverStates(sf::Vector2f mouseWorldPos);
+
+        RoutedConnection BuildRoutedConnection(sf::Vector2f startPin,
+                                               const std::vector<sf::Vector2f> &userBends,
+                                               sf::Vector2f endPoint,
+                                               bool endIsInputPin) const;
+        void CommitConnection(int outputNodeIndex, int inputNodeIndex, std::vector<sf::Vector2f> bendPoints);
+
+        void UpdateConnectionCreation(InputState &inputState, bool &mouseCaptured);
+        void UpdateNodeDrag(InputState &inputState, bool &mouseCaptured);
+        void UpdateConnectionClick(InputState &inputState, bool &mouseCaptured);
+
         void DrawGrid(const ScreenTransform &transform);
+        void DrawRoutedConnection(const RoutedConnection &routed, sf::Color color) const;
+        void DrawConnections(sf::Vector2f mouseScreenPos) const;
 
     public:
         explicit FlowchartEditor(sf::RenderTarget *renderTarget);

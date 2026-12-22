@@ -2,15 +2,20 @@
 #include "../Main.hpp"
 #include "Utils.hpp"
 
+#include <SFML/Graphics/CircleShape.hpp>
 #include <SFML/Graphics/VertexArray.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <limits>
+#include <queue>
 #include <stdexcept>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 
 namespace cc
@@ -18,9 +23,12 @@ namespace cc
     namespace
     {
         using Editor = FlowchartEditor;
+        using BendKind = Editor::ConnectionBendKind;
         using Definition = Editor::NodeEditorDefinition;
         using ParamSlot = Editor::ParamSlot;
+        using RoutedConnection = Editor::RoutedConnection;
         using ValueType = Editor::ValueType;
+        using Waypoint = Editor::ConnectionWaypoint;
 
         constexpr float GRID_SIZE = 20.f;
         constexpr float NODE_MARGIN = 12.f; // Margin around all contents inside a node
@@ -28,23 +36,27 @@ namespace cc
         constexpr float SLOT_GAP = 6.f;     // Vertical gap between parameter rows
         constexpr float SUB_SLOT_GAP = 8.f; // Horizontal gap between inline sub-slots (e.g. x and y)
         constexpr float LABEL_GAP = 6.f;    // Horizontal gap between "Label:" and the input box
+
+        constexpr float PIN_RADIUS = 5.5f;
+        constexpr float PIN_HIT_RADIUS = 10.f;
+        constexpr float PIN_OUTLINE_THICKNESS = 1.5f;
+        constexpr float PIN_PORT_CLEARANCE = 14.f;
+        constexpr float NODE_OBSTACLE_PADDING = 12.f; // > GRID_SIZE * 0.5f so no grid step can cross a padded node
+
+        constexpr float CONNECTION_THICKNESS = 4.f;
+        constexpr float CONNECTION_HIT_DISTANCE = 9.f;
+        constexpr float USER_BEND_RADIUS = 4.5f;
+
+        constexpr sf::Color CONNECTION_COLOR(220, 226, 238);
+        constexpr sf::Color PREVIEW_CONNECTION_COLOR(255, 222, 110);
+        constexpr sf::Color USER_BEND_COLOR(255, 200, 70);
+        constexpr sf::Color PIN_FILL_COLOR(235, 240, 248);
+        constexpr sf::Color PIN_HIGHLIGHT_COLOR(255, 222, 95);
+        constexpr sf::Color PIN_OUTLINE_COLOR(32, 36, 44);
+
         constexpr unsigned int PARAM_FONT_SIZE = 14;
         constexpr unsigned int TITLE_FONT_SIZE = 17;
         constexpr sf::Vector2f SLOT_SIZE{28.f, 20.f};
-
-        struct DirectionOption
-        {
-            const char *label;
-            const char *value;
-        };
-
-        constexpr std::array<DirectionOption, 5> DIRECTION_OPTIONS{{
-            {"Up", "0"},
-            {"Right", "1"},
-            {"Down", "2"},
-            {"Left", "3"},
-            {"Current Direction", "4"},
-        }};
 
         // RAII guard that switches to a 1:1 screen-pixel view and restores the previous view on exit.
         class ScreenSpaceScope
@@ -86,9 +98,230 @@ namespace cc
             bool previous_;
         };
 
+        struct DirectionOption
+        {
+            const char *label;
+            const char *value;
+        };
+
+        constexpr std::array<DirectionOption, 5> DIRECTION_OPTIONS{{
+            {"Up", "0"},
+            {"Right", "1"},
+            {"Down", "2"},
+            {"Left", "3"},
+            {"Current Direction", "4"},
+        }};
+
         bool IsValidZoom(float zoom)
         {
             return zoom > 0.0001f && std::isfinite(zoom);
+        }
+
+        sf::Vector2f SnapToGrid(sf::Vector2f position)
+        {
+            return {
+                std::round(position.x / GRID_SIZE) * GRID_SIZE,
+                std::round(position.y / GRID_SIZE) * GRID_SIZE};
+        }
+
+        sf::Vector2i WorldToGridCell(sf::Vector2f position)
+        {
+            return {
+                static_cast<int>(std::round(position.x / GRID_SIZE)),
+                static_cast<int>(std::round(position.y / GRID_SIZE))};
+        }
+
+        sf::Vector2f GridCellToWorld(sf::Vector2i cell)
+        {
+            return {cell.x * GRID_SIZE, cell.y * GRID_SIZE};
+        }
+
+        float DistanceSquared(sf::Vector2f a, sf::Vector2f b)
+        {
+            const sf::Vector2f d = b - a;
+            return d.x * d.x + d.y * d.y;
+        }
+
+        float DistancePointToSegment(sf::Vector2f point, sf::Vector2f a, sf::Vector2f b)
+        {
+            const sf::Vector2f ab = b - a;
+            const float lenSq = ab.x * ab.x + ab.y * ab.y;
+            if (lenSq <= 0.0001f)
+                return std::sqrt(DistanceSquared(point, a));
+
+            const float t = std::clamp(((point.x - a.x) * ab.x + (point.y - a.y) * ab.y) / lenSq, 0.f, 1.f);
+            const sf::Vector2f projection = a + ab * t;
+            return std::sqrt(DistanceSquared(point, projection));
+        }
+
+        sf::FloatRect ExpandRect(sf::FloatRect rect, float padding)
+        {
+            return sf::FloatRect(
+                {rect.position.x - padding, rect.position.y - padding},
+                {rect.size.x + padding * 2.f, rect.size.y + padding * 2.f});
+        }
+
+        struct GridState
+        {
+            int x = 0;
+            int y = 0;
+            int dir = 0;
+
+            bool operator==(const GridState &other) const
+            {
+                return x == other.x && y == other.y && dir == other.dir;
+            }
+        };
+
+        struct GridStateHash
+        {
+            std::size_t operator()(const GridState &s) const noexcept
+            {
+                std::size_t h = std::hash<int>{}(s.x);
+                h ^= std::hash<int>{}(s.y) + 0x9e3779b9u + (h << 6) + (h >> 2);
+                h ^= std::hash<int>{}(s.dir) + 0x9e3779b9u + (h << 6) + (h >> 2);
+                return h;
+            }
+        };
+
+        // Routes an orthogonal grid path between two grid cells while avoiding padded node obstacles.
+        std::vector<sf::Vector2f> FindGridAvoidanceCorners(sf::Vector2i startCell,
+                                                           sf::Vector2i goalCell,
+                                                           const std::vector<sf::FloatRect> &obstacles)
+        {
+            if (startCell == goalCell)
+                return {};
+
+            auto isCellBlocked = [&](sf::Vector2i cell) -> bool
+            {
+                if (cell == startCell || cell == goalCell)
+                    return false;
+
+                const sf::Vector2f worldPos = GridCellToWorld(cell);
+                for (const sf::FloatRect &obstacle : obstacles)
+                {
+                    if (obstacle.contains(worldPos))
+                        return true;
+                }
+                return false;
+            };
+
+            int minX = std::min(startCell.x, goalCell.x);
+            int maxX = std::max(startCell.x, goalCell.x);
+            int minY = std::min(startCell.y, goalCell.y);
+            int maxY = std::max(startCell.y, goalCell.y);
+
+            for (const sf::FloatRect &obstacle : obstacles)
+            {
+                minX = std::min(minX, static_cast<int>(std::floor(obstacle.position.x / GRID_SIZE)));
+                maxX = std::max(maxX, static_cast<int>(std::ceil((obstacle.position.x + obstacle.size.x) / GRID_SIZE)));
+                minY = std::min(minY, static_cast<int>(std::floor(obstacle.position.y / GRID_SIZE)));
+                maxY = std::max(maxY, static_cast<int>(std::ceil((obstacle.position.y + obstacle.size.y) / GRID_SIZE)));
+            }
+
+            constexpr int SEARCH_MARGIN_CELLS = 10;
+            minX -= SEARCH_MARGIN_CELLS;
+            maxX += SEARCH_MARGIN_CELLS;
+            minY -= SEARCH_MARGIN_CELLS;
+            maxY += SEARCH_MARGIN_CELLS;
+
+            constexpr std::array<sf::Vector2i, 4> DIRS{{{0, 1}, {1, 0}, {0, -1}, {-1, 0}}};
+            constexpr int STEP_COST = 10;
+            constexpr int TURN_PENALTY = 3;
+            constexpr int START_DIR = 4;
+            constexpr int MAX_EXPANSIONS = 12000;
+
+            struct QueueNode
+            {
+                int fScore = 0;
+                int gScore = 0;
+                GridState state;
+
+                bool operator>(const QueueNode &other) const { return fScore > other.fScore; }
+            };
+
+            auto heuristic = [&](int x, int y) -> int
+            {
+                return STEP_COST * (std::abs(x - goalCell.x) + std::abs(y - goalCell.y));
+            };
+
+            std::priority_queue<QueueNode, std::vector<QueueNode>, std::greater<QueueNode>> openSet;
+            std::unordered_map<GridState, int, GridStateHash> bestG;
+            std::unordered_map<GridState, GridState, GridStateHash> cameFrom;
+
+            const GridState startState{startCell.x, startCell.y, START_DIR};
+            bestG[startState] = 0;
+            openSet.push({heuristic(startCell.x, startCell.y), 0, startState});
+
+            GridState goalState{};
+            bool found = false;
+            int expansions = 0;
+
+            while (!openSet.empty() && expansions++ < MAX_EXPANSIONS)
+            {
+                const QueueNode current = openSet.top();
+                openSet.pop();
+
+                const auto bestIt = bestG.find(current.state);
+                if (bestIt != bestG.end() && current.gScore > bestIt->second)
+                    continue;
+
+                if (current.state.x == goalCell.x && current.state.y == goalCell.y)
+                {
+                    goalState = current.state;
+                    found = true;
+                    break;
+                }
+
+                for (int nextDir = 0; nextDir < 4; ++nextDir)
+                {
+                    const int nx = current.state.x + DIRS[nextDir].x;
+                    const int ny = current.state.y + DIRS[nextDir].y;
+                    if (nx < minX || nx > maxX || ny < minY || ny > maxY)
+                        continue;
+
+                    if (isCellBlocked({nx, ny}))
+                        continue;
+
+                    const int turnCost = (current.state.dir != START_DIR && current.state.dir != nextDir) ? TURN_PENALTY : 0;
+                    const int tentativeG = current.gScore + STEP_COST + turnCost;
+                    const GridState nextState{nx, ny, nextDir};
+
+                    const auto nextBest = bestG.find(nextState);
+                    if (nextBest == bestG.end() || tentativeG < nextBest->second)
+                    {
+                        bestG[nextState] = tentativeG;
+                        cameFrom[nextState] = current.state;
+                        openSet.push({tentativeG + heuristic(nx, ny), tentativeG, nextState});
+                    }
+                }
+            }
+
+            if (!found)
+                return {};
+
+            std::vector<sf::Vector2i> reversedCells;
+            GridState trace = goalState;
+            while (true)
+            {
+                reversedCells.push_back({trace.x, trace.y});
+                if (trace == startState)
+                    break;
+                trace = cameFrom[trace];
+            }
+
+            std::reverse(reversedCells.begin(), reversedCells.end());
+
+            // Compress collinear steps down to corner waypoints only (excluding startCell and goalCell).
+            std::vector<sf::Vector2f> corners;
+            for (std::size_t i = 1; i + 1 < reversedCells.size(); ++i)
+            {
+                const sf::Vector2i dPrev = reversedCells[i] - reversedCells[i - 1];
+                const sf::Vector2i dNext = reversedCells[i + 1] - reversedCells[i];
+                if (dPrev != dNext)
+                    corners.push_back(GridCellToWorld(reversedCells[i]));
+            }
+            return corners;
         }
 
         unsigned int ComputeScaledCharSize(unsigned int baseSize, float zoom)
@@ -103,16 +336,15 @@ namespace cc
             return bounds.position.x + bounds.size.x;
         }
 
-        bool HaveSameSlotStructure(const std::vector<ParamSlot> &a, const std::vector<ParamSlot> &b)
+        bool MatchesDescriptors(const std::vector<ParamSlot> &slots,
+                                const std::vector<ParamDescriptor> &descriptors)
         {
-            if (a.size() != b.size())
+            if (slots.size() != descriptors.size())
                 return false;
 
-            for (std::size_t i = 0; i < a.size(); ++i)
+            for (std::size_t i = 0; i < slots.size(); ++i)
             {
-                if (a[i].label != b[i].label || a[i].valueType != b[i].valueType)
-                    return false;
-                if (!HaveSameSlotStructure(a[i].subSlots, b[i].subSlots))
+                if (slots[i].label != descriptors[i].label || slots[i].valueType != descriptors[i].type)
                     return false;
             }
             return true;
@@ -159,14 +391,6 @@ namespace cc
             return action.actionType == type ? &action : static_cast<Action *>(nullptr);
         }
 
-        template <typename TParams, typename TNode>
-        auto *GetActionParams(TNode &node, ActionType type)
-        {
-            using Result = std::conditional_t<std::is_const_v<TNode>, const TParams, TParams>;
-            auto *action = GetAction(node, type);
-            return action ? std::get_if<TParams>(&action->actionParams) : static_cast<Result *>(nullptr);
-        }
-
         std::unique_ptr<FlowchartNode> CloneActionNode(const FlowchartNode &source)
         {
             const auto &sourceAction = static_cast<const FlowchartAction &>(source);
@@ -181,12 +405,8 @@ namespace cc
         }
 
         template <typename TParams>
-        Definition MakeActionDefinition(
-            std::string id, std::string displayName, ActionType actionType, sf::Color color,
-            TParams defaultParams,
-            std::function<std::vector<ParamSlot>(const TParams &)> buildSlots,
-            std::function<void(TParams &, const std::vector<ParamSlot> &)> applySlots,
-            std::string nodeName = {})
+        Definition MakeActionDefinition(std::string id, std::string displayName, ActionType actionType, sf::Color color,
+                                        TParams defaultParams, std::string nodeName = {})
         {
             Definition definition;
             definition.id = std::move(id);
@@ -205,16 +425,6 @@ namespace cc
                 return node;
             };
             definition.clone = CloneActionNode;
-            definition.buildSlots = [actionType, buildSlots](const FlowchartNode &node)
-            {
-                const auto *params = GetActionParams<TParams>(node, actionType);
-                return params && buildSlots ? buildSlots(*params) : std::vector<ParamSlot>{};
-            };
-            definition.applySlots = [actionType, applySlots](FlowchartNode &node, const std::vector<ParamSlot> &slots)
-            {
-                if (auto *params = GetActionParams<TParams>(node, actionType); params && applySlots)
-                    applySlots(*params, slots);
-            };
             return definition;
         }
 
@@ -249,100 +459,19 @@ namespace cc
 
             definitions.push_back(MakeActionDefinition<ActionDestroyTileParams>(
                 "destroy_tile", "Destroy Tile", ActionType::DESTROY_TILE, sf::Color(214, 78, 68),
-                ActionDestroyTileParams{},
-                [](const ActionDestroyTileParams &params)
-                {
-                    ParamSlot dir("Dir", ValueType::DIRECTION);
-                    dir.SetDirection(params.direction);
-                    return std::vector<ParamSlot>{std::move(dir)};
-                },
-                [](ActionDestroyTileParams &params, const std::vector<ParamSlot> &slots)
-                {
-                    if (!slots.empty())
-                        params.direction = std::max(0, slots[0].GetDirection());
-                }));
+                ActionDestroyTileParams{}));
 
             definitions.push_back(MakeActionDefinition<ActionPathfindParams>(
-                "pathfind", "Pathfind", ActionType::PATHFIND, sf::Color(66, 133, 214), ActionPathfindParams{},
-                [](const ActionPathfindParams &params)
-                {
-                    ParamSlot usePos("Use Pos", ValueType::BOOL);
-                    usePos.SetBool(params.goalIsPosition);
-
-                    if (params.goalIsPosition)
-                        return std::vector<ParamSlot>{std::move(usePos), ParamSlot::Coordinate("", params.goalPos)};
-
-                    ParamSlot tileId("Tile ID", ValueType::INT);
-                    tileId.SetInt(static_cast<int>(params.goalType));
-                    return std::vector<ParamSlot>{std::move(usePos), std::move(tileId)};
-                },
-                [](ActionPathfindParams &params, const std::vector<ParamSlot> &slots)
-                {
-                    if (slots.empty())
-                        return;
-
-                    const bool wasPosition = params.goalIsPosition;
-                    params.goalIsPosition = slots[0].GetBool();
-
-                    // Only read the target slot when the mode didn't just flip this frame;
-                    // when it flips, preserve the stored goalPos / goalType so the rebuilt
-                    // slot displays the previously saved value.
-                    if (params.goalIsPosition == wasPosition && slots.size() >= 2)
-                    {
-                        if (params.goalIsPosition)
-                            params.goalPos = slots[1].GetCoordinate();
-                        else
-                            params.goalType = static_cast<uint16_t>(std::clamp(
-                                slots[1].GetInt(), 0, static_cast<int>(std::numeric_limits<uint16_t>::max())));
-                    }
-                }));
+                "pathfind", "Pathfind", ActionType::PATHFIND, sf::Color(66, 133, 214),
+                ActionPathfindParams{}));
 
             definitions.push_back(MakeActionDefinition<ActionPickUpItemParams>(
                 "pick_up_item", "Pick Up Item", ActionType::PICK_UP_ITEM, sf::Color(214, 152, 46),
-                ActionPickUpItemParams{},
-                [](const ActionPickUpItemParams &params)
-                {
-                    ParamSlot itemId("Item ID", ValueType::INT);
-                    itemId.SetInt(static_cast<int>(params.type));
-
-                    ParamSlot inFront("In Front", ValueType::BOOL);
-                    inFront.SetBool(params.pickUpInFront);
-
-                    if (params.pickUpInFront)
-                    {
-                        ParamSlot dir("Dir", ValueType::DIRECTION);
-                        dir.SetDirection(static_cast<int>(params.direction));
-                        return std::vector<ParamSlot>{std::move(itemId), std::move(inFront), std::move(dir)};
-                    }
-                    return std::vector<ParamSlot>{std::move(itemId), std::move(inFront)};
-                },
-                [](ActionPickUpItemParams &params, const std::vector<ParamSlot> &slots)
-                {
-                    if (slots.size() < 2)
-                        return;
-
-                    params.type = static_cast<ItemData::ItemType>(std::max(0, slots[0].GetInt()));
-                    const bool wasInFront = params.pickUpInFront;
-                    params.pickUpInFront = slots[1].GetBool();
-
-                    if (params.pickUpInFront && wasInFront && slots.size() >= 3)
-                        params.direction = static_cast<uint8_t>(std::clamp(slots[2].GetDirection(), 0, 255));
-                },
-                "Pick Up Item"));
+                ActionPickUpItemParams{}, "Pick Up Item"));
 
             definitions.push_back(MakeActionDefinition<ActionWaitParams>(
-                "wait", "Wait", ActionType::WAIT, sf::Color(142, 92, 206), ActionWaitParams{.ticks = 60},
-                [](const ActionWaitParams &params)
-                {
-                    ParamSlot ticks("Ticks", ValueType::INT);
-                    ticks.SetInt(params.ticks);
-                    return std::vector<ParamSlot>{std::move(ticks)};
-                },
-                [](ActionWaitParams &params, const std::vector<ParamSlot> &slots)
-                {
-                    if (!slots.empty())
-                        params.ticks = slots[0].GetInt();
-                }));
+                "wait", "Wait", ActionType::WAIT, sf::Color(142, 92, 206),
+                ActionWaitParams{.ticks = 60}));
 
             return definitions;
         }
@@ -451,15 +580,45 @@ namespace cc
 
     FlowchartEditor::~FlowchartEditor() = default;
 
-    void FlowchartEditor::Hide() {}
+    void FlowchartEditor::Hide()
+    {
+        if (targetHuman && flowchartDirty)
+        {
+            Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
+            workingFlowchart.Serialize(writer);
+
+            targetHuman->flowchart.nodes.clear();
+            targetHuman->flowchart.connections.clear();
+
+            Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
+            targetHuman->flowchart.Serialize(reader);
+        }
+
+        targetHuman = nullptr;
+        targetHumanId = 0;
+        flowchartDirty = false;
+        routesDirty = false;
+        draggedNode = nullptr;
+        dragOffset = {0.f, 0.f};
+        pendingConnection.reset();
+        hoveredInputNodeIndex.reset();
+        hoveredOutputNodeIndex.reset();
+    }
 
     void FlowchartEditor::OpenForHuman(Human *human)
     {
         if (!human)
             return;
 
+        targetHuman = human;
         targetHumanId = human->id;
         flowchartDirty = false;
+        routesDirty = true;
+        draggedNode = nullptr;
+        dragOffset = {0.f, 0.f};
+        pendingConnection.reset();
+        hoveredInputNodeIndex.reset();
+        hoveredOutputNodeIndex.reset();
 
         Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
         human->flowchart.Serialize(writer);
@@ -467,6 +626,7 @@ namespace cc
         workingFlowchart.nodes.clear();
         workingFlowchart.connections.clear();
         editorNodes.clear();
+        routedConnections.clear();
 
         Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
         workingFlowchart.Serialize(reader);
@@ -474,8 +634,7 @@ namespace cc
         for (auto &nodePtr : workingFlowchart.nodes)
         {
             EditorNode editorNode(nodePtr.get());
-            if (const auto *definition = FindNodeDefinition(*nodePtr); definition && definition->buildSlots)
-                editorNode.paramSlots = definition->buildSlots(*nodePtr);
+            editorNode.RebuildSlots();
             editorNodes.push_back(std::move(editorNode));
         }
 
@@ -489,6 +648,12 @@ namespace cc
         bool keyboardCaptured = false;
         bool mouseCaptured = false;
         ScopedMouseBlock mouseGuard(inputState);
+
+        if (draggedNode || pendingConnection)
+            mouseGuard.Block();
+
+        if (renderTarget)
+            UpdateHoverStates(ScreenToWorld(sf::Vector2i(inputState.mousePosition)));
 
         auto accumulate = [&](const WidgetCapture &cap)
         {
@@ -513,18 +678,37 @@ namespace cc
                 accumulate(slot.UpdateRemainingWidgets(inputState, handledSlots));
         }
 
-        // 3. Push any edited slot values back into the underlying FlowchartNode and rebuild dynamic slots if needed.
+        // 3. Rebuild dynamic slots if any toggle changed a node's required parameter list.
         bool anyNodeChanged = false;
         for (auto &editorNode : editorNodes)
         {
-            if (editorNode.SyncWithNode(*this))
+            if (editorNode.SyncWithNode())
                 anyNodeChanged = true;
         }
         if (anyNodeChanged)
         {
             flowchartDirty = true;
+            routesDirty = true;
             SyncNodeLayouts();
         }
+
+        // 4. Create connections by clicking an outgoing pin and wiring to another node (with optional mid-drag bends).
+        UpdateConnectionCreation(inputState, mouseCaptured);
+        if (mouseCaptured)
+            mouseGuard.Block();
+
+        // 5. Drag nodes when clicked outside of pins and parameter slots, snapping to grid points.
+        UpdateNodeDrag(inputState, mouseCaptured);
+        if (mouseCaptured)
+            mouseGuard.Block();
+
+        // 6. Click an existing connection segment to insert a grid-snapped user bend.
+        UpdateConnectionClick(inputState, mouseCaptured);
+        if (mouseCaptured)
+            mouseGuard.Block();
+
+        if (renderTarget)
+            UpdateHoverStates(ScreenToWorld(sf::Vector2i(inputState.mousePosition)));
 
         if (!mouseCaptured)
             camera.Update(dt, inputState, renderTarget);
@@ -571,6 +755,15 @@ namespace cc
         return transform;
     }
 
+    sf::Vector2f FlowchartEditor::ScreenToWorld(sf::Vector2i screenPos)
+    {
+        const sf::View originalView = renderTarget->getView();
+        camera.SetView(renderTarget);
+        const sf::Vector2f worldPos = renderTarget->mapPixelToCoords(screenPos);
+        renderTarget->setView(originalView);
+        return worldPos;
+    }
+
     void FlowchartEditor::SyncNodeLayouts()
     {
         if (!renderTarget)
@@ -583,8 +776,436 @@ namespace cc
         {
             for (auto &editorNode : editorNodes)
                 editorNode.UpdateLayout(*this, transform);
+            EnsureRoutesUpdated();
         }
         renderTarget->setView(originalView);
+    }
+
+    void FlowchartEditor::EnsureRoutesUpdated()
+    {
+        const std::size_t count = workingFlowchart.connections.size();
+        if (!routesDirty && routedConnections.size() == count)
+            return;
+
+        routedConnections.resize(count);
+        const std::size_t nodeCount = editorNodes.size();
+
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const FlowchartConnection *connection = workingFlowchart.connections[i].get();
+            if (!connection || connection->outputIndex < 0 || connection->inputIndex < 0)
+            {
+                routedConnections[i].waypoints.clear();
+                continue;
+            }
+
+            const auto fromIdx = static_cast<std::size_t>(connection->outputIndex);
+            const auto toIdx = static_cast<std::size_t>(connection->inputIndex);
+            if (fromIdx >= nodeCount || toIdx >= nodeCount || !editorNodes[fromIdx].node || !editorNodes[toIdx].node)
+            {
+                routedConnections[i].waypoints.clear();
+                continue;
+            }
+
+            routedConnections[i] = BuildRoutedConnection(
+                editorNodes[fromIdx].GetOutputPinPosition(),
+                connection->bendPoints,
+                editorNodes[toIdx].GetInputPinPosition(),
+                true);
+        }
+
+        routesDirty = false;
+    }
+
+    int FlowchartEditor::FindNodeIndexAt(sf::Vector2f worldPos) const
+    {
+        for (int i = static_cast<int>(editorNodes.size()) - 1; i >= 0; --i)
+        {
+            if (editorNodes[i].node && editorNodes[i].bounds.contains(worldPos))
+                return i;
+        }
+        return -1;
+    }
+
+    int FlowchartEditor::FindInputPinNodeAt(sf::Vector2f worldPos) const
+    {
+        for (int i = static_cast<int>(editorNodes.size()) - 1; i >= 0; --i)
+        {
+            if (editorNodes[i].node && editorNodes[i].IsInputPinHit(worldPos, PIN_HIT_RADIUS))
+                return i;
+        }
+        return -1;
+    }
+
+    int FlowchartEditor::FindOutputPinNodeAt(sf::Vector2f worldPos) const
+    {
+        for (int i = static_cast<int>(editorNodes.size()) - 1; i >= 0; --i)
+        {
+            if (editorNodes[i].node && editorNodes[i].IsOutputPinHit(worldPos, PIN_HIT_RADIUS))
+                return i;
+        }
+        return -1;
+    }
+
+    void FlowchartEditor::UpdateHoverStates(sf::Vector2f mouseWorldPos)
+    {
+        hoveredInputNodeIndex.reset();
+        hoveredOutputNodeIndex.reset();
+
+        if (pendingConnection)
+        {
+            int targetIdx = FindInputPinNodeAt(mouseWorldPos);
+            if (targetIdx < 0)
+                targetIdx = FindNodeIndexAt(mouseWorldPos);
+
+            if (targetIdx >= 0 && targetIdx != pendingConnection->outputNodeIndex)
+                hoveredInputNodeIndex = targetIdx;
+            return;
+        }
+
+        const int outIdx = FindOutputPinNodeAt(mouseWorldPos);
+        if (outIdx >= 0)
+            hoveredOutputNodeIndex = outIdx;
+    }
+
+    RoutedConnection FlowchartEditor::BuildRoutedConnection(sf::Vector2f startPin,
+                                                            const std::vector<sf::Vector2f> &userBends,
+                                                            sf::Vector2f endPoint,
+                                                            bool endIsInputPin) const
+    {
+        std::vector<sf::FloatRect> obstacles;
+        obstacles.reserve(editorNodes.size());
+        for (const EditorNode &editorNode : editorNodes)
+        {
+            if (editorNode.node)
+                obstacles.push_back(ExpandRect(editorNode.bounds, NODE_OBSTACLE_PADDING));
+        }
+
+        const sf::Vector2f startPort{
+            SnapToGrid(startPin).x,
+            std::ceil((startPin.y + PIN_PORT_CLEARANCE) / GRID_SIZE) * GRID_SIZE};
+
+        const sf::Vector2f endPort = endIsInputPin
+                                         ? sf::Vector2f{
+                                               SnapToGrid(endPoint).x,
+                                               std::floor((endPoint.y - PIN_PORT_CLEARANCE) / GRID_SIZE) * GRID_SIZE}
+                                         : SnapToGrid(endPoint);
+
+        struct Anchor
+        {
+            sf::Vector2f position;
+            bool isUserBend = false;
+        };
+
+        std::vector<Anchor> anchors;
+        anchors.reserve(userBends.size() + 2);
+        anchors.push_back({startPort, false});
+        for (const sf::Vector2f &userBend : userBends)
+            anchors.push_back({SnapToGrid(userBend), true});
+        anchors.push_back({endPort, false});
+
+        RoutedConnection routed;
+        auto pushUniqueWaypoint = [&routed](sf::Vector2f pos, BendKind kind, std::size_t userSegIdx)
+        {
+            if (!routed.waypoints.empty() && DistanceSquared(routed.waypoints.back().position, pos) < 0.01f)
+            {
+                if (kind == BendKind::User)
+                {
+                    routed.waypoints.back().kind = BendKind::User;
+                    routed.waypoints.back().userSegmentIndex = userSegIdx;
+                }
+                return;
+            }
+            routed.waypoints.push_back({pos, kind, userSegIdx});
+        };
+
+        if (DistanceSquared(startPin, startPort) > 0.01f)
+            pushUniqueWaypoint(startPort, BendKind::Pathfinding, 0);
+
+        for (std::size_t i = 0; i + 1 < anchors.size(); ++i)
+        {
+            const std::size_t userSegIdx = i;
+            const std::vector<sf::Vector2f> autoCorners = FindGridAvoidanceCorners(
+                WorldToGridCell(anchors[i].position),
+                WorldToGridCell(anchors[i + 1].position),
+                obstacles);
+
+            for (const sf::Vector2f &corner : autoCorners)
+                pushUniqueWaypoint(corner, BendKind::Pathfinding, userSegIdx);
+
+            if (anchors[i + 1].isUserBend)
+                pushUniqueWaypoint(anchors[i + 1].position, BendKind::User, userSegIdx + 1);
+        }
+
+        const std::size_t lastUserSeg = userBends.size();
+        if (endIsInputPin && DistanceSquared(endPort, endPoint) > 0.01f)
+            pushUniqueWaypoint(endPort, BendKind::Pathfinding, lastUserSeg);
+
+        return routed;
+    }
+
+    void FlowchartEditor::CommitConnection(int outputNodeIndex, int inputNodeIndex, std::vector<sf::Vector2f> bendPoints)
+    {
+        if (outputNodeIndex < 0 || inputNodeIndex < 0 || outputNodeIndex == inputNodeIndex)
+            return;
+
+        // Replace bends if a connection between these two nodes already exists; otherwise create a new one.
+        for (auto &existing : workingFlowchart.connections)
+        {
+            if (existing && existing->outputIndex == outputNodeIndex && existing->inputIndex == inputNodeIndex)
+            {
+                existing->bendPoints = std::move(bendPoints);
+                flowchartDirty = true;
+                routesDirty = true;
+                EnsureRoutesUpdated();
+                return;
+            }
+        }
+
+        auto connection = std::make_unique<FlowchartConnection>();
+        connection->outputIndex = outputNodeIndex;
+        connection->inputIndex = inputNodeIndex;
+        connection->bendPoints = std::move(bendPoints);
+        workingFlowchart.connections.push_back(std::move(connection));
+
+        flowchartDirty = true;
+        routesDirty = true;
+        EnsureRoutesUpdated();
+    }
+
+    void FlowchartEditor::UpdateConnectionCreation(InputState &inputState, bool &mouseCaptured)
+    {
+        if (!renderTarget)
+            return;
+
+        const sf::Vector2f mouseWorldPos = ScreenToWorld(sf::Vector2i(inputState.mousePosition));
+
+        if (pendingConnection)
+        {
+            mouseCaptured = true;
+
+            if (inputState.Pressed(sf::Mouse::Button::Right) || inputState.Pressed(sf::Keyboard::Key::Escape))
+            {
+                pendingConnection.reset();
+                hoveredInputNodeIndex.reset();
+                return;
+            }
+
+            const int sourceIdx = pendingConnection->outputNodeIndex;
+            if (sourceIdx < 0 || static_cast<std::size_t>(sourceIdx) >= editorNodes.size() || !editorNodes[sourceIdx].node)
+            {
+                pendingConnection.reset();
+                return;
+            }
+
+            const sf::Vector2f startPin = editorNodes[sourceIdx].GetOutputPinPosition();
+            if (!editorNodes[sourceIdx].IsOutputPinHit(mouseWorldPos, PIN_HIT_RADIUS))
+                pendingConnection->draggedAwayFromPin = true;
+
+            UpdateHoverStates(mouseWorldPos);
+
+            const bool hasValidTarget = hoveredInputNodeIndex.has_value();
+            const sf::Vector2f previewEnd = hasValidTarget
+                                                ? editorNodes[*hoveredInputNodeIndex].GetInputPinPosition()
+                                                : mouseWorldPos;
+
+            pendingConnection->routed = BuildRoutedConnection(
+                startPin,
+                pendingConnection->bendPoints,
+                previewEnd,
+                hasValidTarget);
+
+            // Releasing after dragging onto a valid destination node completes the connection immediately.
+            if (inputState.Released(sf::Mouse::Button::Left) && pendingConnection->draggedAwayFromPin && hasValidTarget)
+            {
+                const int targetIdx = *hoveredInputNodeIndex;
+                std::vector<sf::Vector2f> bends = std::move(pendingConnection->bendPoints);
+                pendingConnection.reset();
+                hoveredInputNodeIndex.reset();
+                CommitConnection(sourceIdx, targetIdx, std::move(bends));
+                return;
+            }
+
+            // Clicking either finishes the connection on a destination node or inserts a grid-snapped bend midway.
+            if (inputState.Pressed(sf::Mouse::Button::Left))
+            {
+                if (hasValidTarget)
+                {
+                    const int targetIdx = *hoveredInputNodeIndex;
+                    std::vector<sf::Vector2f> bends = std::move(pendingConnection->bendPoints);
+                    pendingConnection.reset();
+                    hoveredInputNodeIndex.reset();
+                    CommitConnection(sourceIdx, targetIdx, std::move(bends));
+                    return;
+                }
+
+                const sf::Vector2f snappedBend = SnapToGrid(mouseWorldPos);
+                if (pendingConnection->bendPoints.empty() ||
+                    DistanceSquared(pendingConnection->bendPoints.back(), snappedBend) > 0.01f)
+                {
+                    pendingConnection->bendPoints.push_back(snappedBend);
+                    pendingConnection->routed = BuildRoutedConnection(
+                        startPin,
+                        pendingConnection->bendPoints,
+                        previewEnd,
+                        hasValidTarget);
+                }
+            }
+            return;
+        }
+
+        if (mouseCaptured || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
+            return;
+
+        const int outputNodeIdx = FindOutputPinNodeAt(mouseWorldPos);
+        if (outputNodeIdx < 0)
+            return;
+
+        PendingConnection created;
+        created.outputNodeIndex = outputNodeIdx;
+        created.routed = BuildRoutedConnection(
+            editorNodes[outputNodeIdx].GetOutputPinPosition(),
+            created.bendPoints,
+            mouseWorldPos,
+            false);
+
+        pendingConnection = std::move(created);
+        mouseCaptured = true;
+    }
+
+    void FlowchartEditor::UpdateNodeDrag(InputState &inputState, bool &mouseCaptured)
+    {
+        if (!renderTarget)
+            return;
+
+        if (draggedNode)
+        {
+            if (!inputState.Down(sf::Mouse::Button::Left))
+            {
+                draggedNode = nullptr;
+                return;
+            }
+
+            mouseCaptured = true;
+            const sf::Vector2f mouseWorldPos = ScreenToWorld(sf::Vector2i(inputState.mousePosition));
+            const sf::Vector2f snappedPos = SnapToGrid(mouseWorldPos + dragOffset);
+            if (draggedNode->position != snappedPos)
+            {
+                draggedNode->position = snappedPos;
+                flowchartDirty = true;
+                routesDirty = true;
+                SyncNodeLayouts();
+            }
+            return;
+        }
+
+        if (mouseCaptured || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
+            return;
+
+        const sf::Vector2f mouseWorldPos = ScreenToWorld(sf::Vector2i(inputState.mousePosition));
+        for (auto it = editorNodes.rbegin(); it != editorNodes.rend(); ++it)
+        {
+            if (!it->node || !it->bounds.contains(mouseWorldPos))
+                continue;
+
+            // Only drag when clicking the node body itself, not a pin or parameter input box.
+            if (it->IsInputPinHit(mouseWorldPos, PIN_HIT_RADIUS) ||
+                it->IsOutputPinHit(mouseWorldPos, PIN_HIT_RADIUS) ||
+                it->FindSlotAt(mouseWorldPos) != nullptr)
+            {
+                return;
+            }
+
+            draggedNode = it->node;
+            dragOffset = draggedNode->position - mouseWorldPos;
+            mouseCaptured = true;
+            return;
+        }
+    }
+
+    void FlowchartEditor::UpdateConnectionClick(InputState &inputState, bool &mouseCaptured)
+    {
+        if (!renderTarget || mouseCaptured || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
+            return;
+
+        const sf::Vector2f mouseWorldPos = ScreenToWorld(sf::Vector2i(inputState.mousePosition));
+
+        // Do not intercept clicks on pins or node bodies.
+        if (FindInputPinNodeAt(mouseWorldPos) >= 0 ||
+            FindOutputPinNodeAt(mouseWorldPos) >= 0 ||
+            FindNodeIndexAt(mouseWorldPos) >= 0)
+        {
+            return;
+        }
+
+        EnsureRoutesUpdated();
+
+        float bestDistance = CONNECTION_HIT_DISTANCE;
+        int bestConnectionIndex = -1;
+        std::size_t bestUserSegmentIndex = 0;
+
+        const std::size_t count = std::min(workingFlowchart.connections.size(), routedConnections.size());
+        const std::size_t nodeCount = editorNodes.size();
+
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const FlowchartConnection *connection = workingFlowchart.connections[i].get();
+            if (!connection || connection->outputIndex < 0 || connection->inputIndex < 0)
+                continue;
+
+            const auto fromIdx = static_cast<std::size_t>(connection->outputIndex);
+            const auto toIdx = static_cast<std::size_t>(connection->inputIndex);
+            if (fromIdx >= nodeCount || toIdx >= nodeCount || !editorNodes[fromIdx].node || !editorNodes[toIdx].node)
+                continue;
+
+            const RoutedConnection &routed = routedConnections[i];
+            sf::Vector2f prevPoint = editorNodes[fromIdx].GetOutputPinPosition();
+
+            for (const Waypoint &wp : routed.waypoints)
+            {
+                const float dist = DistancePointToSegment(mouseWorldPos, prevPoint, wp.position);
+                if (dist < bestDistance)
+                {
+                    bestDistance = dist;
+                    bestConnectionIndex = static_cast<int>(i);
+                    bestUserSegmentIndex = wp.userSegmentIndex;
+                }
+                prevPoint = wp.position;
+            }
+
+            const float lastDist = DistancePointToSegment(
+                mouseWorldPos, prevPoint, editorNodes[toIdx].GetInputPinPosition());
+            if (lastDist < bestDistance)
+            {
+                bestDistance = lastDist;
+                bestConnectionIndex = static_cast<int>(i);
+                bestUserSegmentIndex = connection->bendPoints.size();
+            }
+        }
+
+        if (bestConnectionIndex < 0)
+            return;
+
+        FlowchartConnection *hitConnection = workingFlowchart.connections[bestConnectionIndex].get();
+        const sf::Vector2f snappedBend = SnapToGrid(mouseWorldPos);
+        const std::size_t insertIdx = std::min(bestUserSegmentIndex, hitConnection->bendPoints.size());
+
+        const bool duplicatesPrev = insertIdx > 0 &&
+                                    DistanceSquared(hitConnection->bendPoints[insertIdx - 1], snappedBend) < 0.01f;
+        const bool duplicatesNext = insertIdx < hitConnection->bendPoints.size() &&
+                                    DistanceSquared(hitConnection->bendPoints[insertIdx], snappedBend) < 0.01f;
+
+        if (!duplicatesPrev && !duplicatesNext)
+        {
+            hitConnection->bendPoints.insert(
+                hitConnection->bendPoints.begin() + static_cast<std::ptrdiff_t>(insertIdx),
+                snappedBend);
+            flowchartDirty = true;
+            routesDirty = true;
+            EnsureRoutesUpdated();
+        }
+
+        mouseCaptured = true;
     }
 
     void FlowchartEditor::DrawGrid(const ScreenTransform &transform)
@@ -625,9 +1246,104 @@ namespace cc
         renderTarget->draw(dots);
     }
 
+    void FlowchartEditor::DrawRoutedConnection(const RoutedConnection &routed, sf::Color color) const
+    {
+        if (routed.waypoints.size() < 2)
+            return;
+
+        for (std::size_t i = 0; i + 1 < routed.waypoints.size(); ++i)
+        {
+            DrawLine(renderTarget,
+                     routed.waypoints[i].position,
+                     routed.waypoints[i + 1].position,
+                     color,
+                     CONNECTION_THICKNESS);
+        }
+
+        // Fill corner joints smoothly and highlight user-placed bends distinctly from pathfinding bends.
+        const float autoJointRadius = CONNECTION_THICKNESS * 0.5f;
+        sf::CircleShape joint(autoJointRadius, 16);
+        joint.setOrigin({autoJointRadius, autoJointRadius});
+        joint.setFillColor(color);
+
+        sf::CircleShape userHandle(USER_BEND_RADIUS, 16);
+        userHandle.setOrigin({USER_BEND_RADIUS, USER_BEND_RADIUS});
+        userHandle.setFillColor(USER_BEND_COLOR);
+        userHandle.setOutlineThickness(1.2f);
+        userHandle.setOutlineColor(PIN_OUTLINE_COLOR);
+
+        for (std::size_t i = 1; i + 1 < routed.waypoints.size(); ++i)
+        {
+            const Waypoint &wp = routed.waypoints[i];
+            if (wp.kind == BendKind::User)
+            {
+                userHandle.setPosition(wp.position);
+                renderTarget->draw(userHandle);
+            }
+            else
+            {
+                joint.setPosition(wp.position);
+                renderTarget->draw(joint);
+            }
+        }
+    }
+
+    void FlowchartEditor::DrawConnections(sf::Vector2f mouseScreenPos) const
+    {
+        const std::size_t nodeCount = editorNodes.size();
+        const std::size_t count = std::min(workingFlowchart.connections.size(), routedConnections.size());
+
+        auto drawFull = [&](sf::Vector2f startPin, const RoutedConnection &inner, sf::Vector2f endPoint, sf::Color color)
+        {
+            RoutedConnection full;
+            full.waypoints.reserve(inner.waypoints.size() + 2);
+            full.waypoints.push_back({startPin, BendKind::Pathfinding, 0});
+            full.waypoints.insert(full.waypoints.end(), inner.waypoints.begin(), inner.waypoints.end());
+            const std::size_t lastSeg = inner.waypoints.empty() ? 0 : inner.waypoints.back().userSegmentIndex;
+            full.waypoints.push_back({endPoint, BendKind::Pathfinding, lastSeg});
+            DrawRoutedConnection(full, color);
+        };
+
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const FlowchartConnection *connection = workingFlowchart.connections[i].get();
+            if (!connection || connection->outputIndex < 0 || connection->inputIndex < 0)
+                continue;
+
+            const auto fromIdx = static_cast<std::size_t>(connection->outputIndex);
+            const auto toIdx = static_cast<std::size_t>(connection->inputIndex);
+            if (fromIdx >= nodeCount || toIdx >= nodeCount || !editorNodes[fromIdx].node || !editorNodes[toIdx].node)
+                continue;
+
+            drawFull(editorNodes[fromIdx].GetOutputPinPosition(),
+                     routedConnections[i],
+                     editorNodes[toIdx].GetInputPinPosition(),
+                     CONNECTION_COLOR);
+        }
+
+        if (pendingConnection && pendingConnection->outputNodeIndex >= 0 &&
+            static_cast<std::size_t>(pendingConnection->outputNodeIndex) < nodeCount)
+        {
+            const EditorNode &sourceNode = editorNodes[pendingConnection->outputNodeIndex];
+            if (sourceNode.node)
+            {
+                const bool hasTarget = hoveredInputNodeIndex.has_value();
+                const sf::Vector2f endPoint = hasTarget
+                                                  ? editorNodes[*hoveredInputNodeIndex].GetInputPinPosition()
+                                                  : renderTarget->mapPixelToCoords(sf::Vector2i(mouseScreenPos));
+                const RoutedConnection routed = BuildRoutedConnection(
+                    sourceNode.GetOutputPinPosition(),
+                    pendingConnection->bendPoints,
+                    endPoint,
+                    hasTarget);
+
+                drawFull(sourceNode.GetOutputPinPosition(), routed, endPoint, PREVIEW_CONNECTION_COLOR);
+            }
+        }
+    }
+
     void FlowchartEditor::Render(InputState &inputState)
     {
-        (void)inputState;
         if (!renderTarget)
             return;
 
@@ -638,11 +1354,18 @@ namespace cc
         {
             for (auto &editorNode : editorNodes)
                 editorNode.UpdateLayout(*this, transform);
+            EnsureRoutesUpdated();
 
             DrawGrid(transform);
+            DrawConnections(inputState.mousePosition);
 
-            for (const auto &editorNode : editorNodes)
-                editorNode.Render(*this, transform);
+            for (int i = 0; i < static_cast<int>(editorNodes.size()); ++i)
+            {
+                const bool highlightIn = hoveredInputNodeIndex.has_value() && *hoveredInputNodeIndex == i;
+                const bool highlightOut = (hoveredOutputNodeIndex.has_value() && *hoveredOutputNodeIndex == i) ||
+                                          (pendingConnection && pendingConnection->outputNodeIndex == i);
+                editorNodes[i].Render(*this, transform, highlightIn, highlightOut);
+            }
 
             // Overlay pass: render open dropdown menus on top of all nodes and slots.
             ScreenSpaceScope screenScope(*renderTarget);
@@ -700,11 +1423,150 @@ namespace cc
         }
     }
 
+    FlowchartEditor::ParamSlot FlowchartEditor::ParamSlot::FromDescriptor(const ParamDescriptor &descriptor)
+    {
+        ParamSlot slot(descriptor.label, descriptor.type);
+        slot.RebindTarget(descriptor.target);
+        slot.SyncFromTarget();
+        return slot;
+    }
+
     FlowchartEditor::ParamSlot FlowchartEditor::ParamSlot::Coordinate(std::string label, sf::Vector2i initial)
     {
         ParamSlot slot(std::move(label), ValueType::COORDINATE);
         slot.SetCoordinate(initial);
         return slot;
+    }
+
+    void FlowchartEditor::ParamSlot::RebindTarget(const ParamDescriptor::Target &target)
+    {
+        target_ = target;
+
+        if (valueType == ValueType::COORDINATE && subSlots.size() >= 2)
+        {
+            if (const auto *coord = std::get_if<ParamDescriptor::CoordinateTarget>(&target_); coord && coord->param)
+            {
+                Param<sf::Vector2i> *vecParam = coord->param;
+                subSlots[0].RebindTarget(ParamDescriptor::IntTarget{
+                    [vecParam]() -> int
+                    { return vecParam->literal.x; },
+                    [vecParam](int v)
+                    { vecParam->literal.x = v; },
+                    &vecParam->xVarName});
+                subSlots[1].RebindTarget(ParamDescriptor::IntTarget{
+                    [vecParam]() -> int
+                    { return vecParam->literal.y; },
+                    [vecParam](int v)
+                    { vecParam->literal.y = v; },
+                    &vecParam->yVarName});
+            }
+        }
+    }
+
+    std::string *FlowchartEditor::ParamSlot::GetBoundVarNamePtr() const
+    {
+        if (const auto *intTarget = std::get_if<ParamDescriptor::IntTarget>(&target_))
+            return intTarget->varName;
+        if (const auto *boolTarget = std::get_if<ParamDescriptor::BoolTarget>(&target_); boolTarget && boolTarget->param)
+            return &boolTarget->param->varName;
+        if (const auto *coordTarget = std::get_if<ParamDescriptor::CoordinateTarget>(&target_); coordTarget && coordTarget->param)
+            return &coordTarget->param->varName;
+        return nullptr;
+    }
+
+    void FlowchartEditor::ParamSlot::SyncFromTarget()
+    {
+        if (const auto *intTarget = std::get_if<ParamDescriptor::IntTarget>(&target_))
+        {
+            if (intTarget->getLiteral)
+            {
+                const int val = intTarget->getLiteral();
+                if (valueType == ValueType::DIRECTION)
+                {
+                    if (auto *dropdown = std::get_if<Dropdown>(&widget_))
+                        dropdown->SetSelectedIndex(val);
+                }
+                else if (auto *input = std::get_if<TextInput>(&widget_))
+                {
+                    input->SetValue(std::to_string(std::max(0, val)));
+                }
+            }
+            if (intTarget->varName && !intTarget->varName->empty())
+            {
+                binding.kind = Binding::Kind::Variable;
+                binding.sourceId = *intTarget->varName;
+                binding.displayLabel = *intTarget->varName;
+            }
+            else
+            {
+                binding = Binding{};
+            }
+        }
+        else if (const auto *boolTarget = std::get_if<ParamDescriptor::BoolTarget>(&target_); boolTarget && boolTarget->param)
+        {
+            if (auto *checkbox = std::get_if<Checkbox>(&widget_))
+                checkbox->SetChecked(boolTarget->param->literal);
+
+            if (!boolTarget->param->varName.empty())
+            {
+                binding.kind = Binding::Kind::Variable;
+                binding.sourceId = boolTarget->param->varName;
+                binding.displayLabel = boolTarget->param->varName;
+            }
+            else
+            {
+                binding = Binding{};
+            }
+        }
+        else if (const auto *coordTarget = std::get_if<ParamDescriptor::CoordinateTarget>(&target_); coordTarget && coordTarget->param)
+        {
+            if (!coordTarget->param->varName.empty())
+            {
+                binding.kind = Binding::Kind::Variable;
+                binding.sourceId = coordTarget->param->varName;
+                binding.displayLabel = coordTarget->param->varName;
+            }
+            else
+            {
+                binding = Binding{};
+            }
+
+            for (ParamSlot &child : subSlots)
+                child.SyncFromTarget();
+        }
+    }
+
+    void FlowchartEditor::ParamSlot::WriteIntToTarget(int value)
+    {
+        if (const auto *intTarget = std::get_if<ParamDescriptor::IntTarget>(&target_); intTarget && intTarget->setLiteral)
+            intTarget->setLiteral(value);
+    }
+
+    void FlowchartEditor::ParamSlot::WriteBoolToTarget(bool value)
+    {
+        if (const auto *boolTarget = std::get_if<ParamDescriptor::BoolTarget>(&target_); boolTarget && boolTarget->param)
+            boolTarget->param->literal = value;
+    }
+
+    void FlowchartEditor::ParamSlot::BindVariable(const std::string &varName, std::string displayLabel)
+    {
+        if (std::string *targetVar = GetBoundVarNamePtr())
+            *targetVar = varName;
+
+        binding.kind = Binding::Kind::Variable;
+        binding.sourceId = varName;
+        binding.displayLabel = displayLabel.empty() ? varName : std::move(displayLabel);
+        MarkDirty();
+    }
+
+    void FlowchartEditor::ParamSlot::ClearBinding()
+    {
+        if (std::string *targetVar = GetBoundVarNamePtr())
+            targetVar->clear();
+
+        binding = Binding{};
+        SyncFromTarget();
+        MarkDirty();
     }
 
     bool FlowchartEditor::ParamSlot::ConsumeDirty()
@@ -725,8 +1587,10 @@ namespace cc
 
     void FlowchartEditor::ParamSlot::SetInt(int value)
     {
+        const int clamped = std::max(0, value);
         if (auto *input = std::get_if<TextInput>(&widget_))
-            input->SetValue(std::to_string(std::max(0, value)));
+            input->SetValue(std::to_string(clamped));
+        WriteIntToTarget(clamped);
     }
 
     int FlowchartEditor::ParamSlot::GetInt() const
@@ -754,6 +1618,7 @@ namespace cc
     {
         if (auto *checkbox = std::get_if<Checkbox>(&widget_))
             checkbox->SetChecked(value);
+        WriteBoolToTarget(value);
     }
 
     bool FlowchartEditor::ParamSlot::GetBool() const
@@ -766,6 +1631,7 @@ namespace cc
     {
         if (auto *dropdown = std::get_if<Dropdown>(&widget_))
             dropdown->SetSelectedIndex(directionIndex);
+        WriteIntToTarget(std::max(0, directionIndex));
     }
 
     int FlowchartEditor::ParamSlot::GetDirection() const
@@ -998,7 +1864,10 @@ namespace cc
             const int prevIndex = dropdown->GetSelectedIndex();
             const Dropdown::Capture cap = dropdown->Update(inputState);
             if (dropdown->GetSelectedIndex() != prevIndex)
+            {
+                WriteIntToTarget(std::max(0, dropdown->GetSelectedIndex()));
                 MarkDirty();
+            }
             if (cap.mouse)
                 inputState.mouseIsBlocked = true;
             handled.push_back(this);
@@ -1043,7 +1912,10 @@ namespace cc
             const bool prevChecked = checkbox->GetChecked();
             const Checkbox::Capture cap = checkbox->Update(inputState);
             if (checkbox->GetChecked() != prevChecked)
+            {
+                WriteBoolToTarget(checkbox->GetChecked());
                 MarkDirty();
+            }
             if (cap.mouse)
                 inputState.mouseIsBlocked = true;
             return {cap.keyboard, cap.mouse};
@@ -1054,7 +1926,10 @@ namespace cc
             const int prevIndex = dropdown->GetSelectedIndex();
             const Dropdown::Capture cap = dropdown->Update(inputState);
             if (dropdown->GetSelectedIndex() != prevIndex)
+            {
+                WriteIntToTarget(std::max(0, dropdown->GetSelectedIndex()));
                 MarkDirty();
+            }
             if (cap.mouse)
                 inputState.mouseIsBlocked = true;
             return {cap.keyboard, cap.mouse};
@@ -1073,7 +1948,11 @@ namespace cc
                     input->SetValue("0");
             }
             if (input->GetValue() != prevValue)
+            {
+                if (valueType == ValueType::INT)
+                    WriteIntToTarget(GetInt());
                 MarkDirty();
+            }
             if (cap.mouse)
                 inputState.mouseIsBlocked = true;
             return {cap.keyboard, cap.mouse};
@@ -1172,6 +2051,26 @@ namespace cc
     // EditorNode
     // -------------------------------------------------------------------------
 
+    sf::Vector2f FlowchartEditor::EditorNode::GetInputPinPosition() const
+    {
+        return {bounds.position.x + bounds.size.x * 0.5f, bounds.position.y};
+    }
+
+    sf::Vector2f FlowchartEditor::EditorNode::GetOutputPinPosition() const
+    {
+        return {bounds.position.x + bounds.size.x * 0.5f, bounds.position.y + bounds.size.y};
+    }
+
+    bool FlowchartEditor::EditorNode::IsInputPinHit(sf::Vector2f worldPos, float radius) const
+    {
+        return DistanceSquared(worldPos, GetInputPinPosition()) <= radius * radius;
+    }
+
+    bool FlowchartEditor::EditorNode::IsOutputPinHit(sf::Vector2f worldPos, float radius) const
+    {
+        return DistanceSquared(worldPos, GetOutputPinPosition()) <= radius * radius;
+    }
+
     FlowchartEditor::ParamSlot *FlowchartEditor::EditorNode::FindSlotAt(sf::Vector2f worldPos,
                                                                         std::optional<ValueType> requiredType)
     {
@@ -1193,7 +2092,19 @@ namespace cc
         return nullptr;
     }
 
-    bool FlowchartEditor::EditorNode::SyncWithNode(const FlowchartEditor &editor)
+    void FlowchartEditor::EditorNode::RebuildSlots()
+    {
+        paramSlots.clear();
+        if (!node)
+            return;
+
+        const std::vector<ParamDescriptor> descriptors = node->GetParamDescriptors();
+        paramSlots.reserve(descriptors.size());
+        for (const ParamDescriptor &descriptor : descriptors)
+            paramSlots.push_back(ParamSlot::FromDescriptor(descriptor));
+    }
+
+    bool FlowchartEditor::EditorNode::SyncWithNode()
     {
         bool anyDirty = false;
         for (ParamSlot &slot : paramSlots)
@@ -1204,18 +2115,20 @@ namespace cc
         if (!anyDirty || !node)
             return false;
 
-        if (const auto *definition = editor.FindNodeDefinition(*node))
+        const std::vector<ParamDescriptor> descriptors = node->GetParamDescriptors();
+        if (!MatchesDescriptors(paramSlots, descriptors))
         {
-            if (definition->applySlots)
-                definition->applySlots(*node, paramSlots);
-
-            if (definition->buildSlots)
-            {
-                std::vector<ParamSlot> rebuilt = definition->buildSlots(*node);
-                if (!HaveSameSlotStructure(paramSlots, rebuilt))
-                    paramSlots = std::move(rebuilt);
-            }
+            paramSlots.clear();
+            paramSlots.reserve(descriptors.size());
+            for (const ParamDescriptor &descriptor : descriptors)
+                paramSlots.push_back(ParamSlot::FromDescriptor(descriptor));
         }
+        else
+        {
+            for (std::size_t i = 0; i < paramSlots.size(); ++i)
+                paramSlots[i].RebindTarget(descriptors[i].target);
+        }
+
         return true;
     }
 
@@ -1271,7 +2184,10 @@ namespace cc
         }
     }
 
-    void FlowchartEditor::EditorNode::Render(const FlowchartEditor &editor, const ScreenTransform &transform) const
+    void FlowchartEditor::EditorNode::Render(const FlowchartEditor &editor,
+                                             const ScreenTransform &transform,
+                                             bool highlightInputPin,
+                                             bool highlightOutputPin) const
     {
         if (!node)
             return;
@@ -1302,6 +2218,21 @@ namespace cc
             MakeRectPoly({topLeft, nodeSize}, nodeColor),
             MakeRectPoly({{dividerX, dividerY}, {dividerWidth, dividerHeight}}, dividerColor),
         }));
+
+        // Draw incoming (top) and outgoing (bottom) connection pins in world space.
+        auto drawPin = [&](sf::Vector2f pinCenter, bool highlighted)
+        {
+            sf::CircleShape pin(PIN_RADIUS, 20);
+            pin.setOrigin({PIN_RADIUS, PIN_RADIUS});
+            pin.setPosition(pinCenter);
+            pin.setFillColor(highlighted ? PIN_HIGHLIGHT_COLOR : PIN_FILL_COLOR);
+            pin.setOutlineThickness(PIN_OUTLINE_THICKNESS);
+            pin.setOutlineColor(PIN_OUTLINE_COLOR);
+            editor.renderTarget->draw(pin);
+        };
+
+        drawPin(GetInputPinPosition(), highlightInputPin);
+        drawPin(GetOutputPinPosition(), highlightOutputPin);
 
         const sf::Vector2f titleScreenCenter(
             editor.renderTarget->mapCoordsToPixel({node->position.x, topLeft.y + NODE_MARGIN + titleHeight * 0.5f}));

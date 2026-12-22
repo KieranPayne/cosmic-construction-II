@@ -15,7 +15,7 @@ def linesPerFile():
 		print(paths[i],"has",lines[i],"lines (" + str(round(lines[i]/total_lines * 100,1))+"%)")
 for root, dirs, files in os.walk(directory):
 	#ignore any of the code i didnt write, not trying to steal credit
-	if "Platform" in root or "Utility" in root or "box2d" in root or "imgui" in root:
+	if "Platform" in root or "Utility" in root or "box2d" in root or "imgui" in root or "RmlUi_Backend" in root:
 		continue
 	for file in files:
 		file_path = os.path.join(root,file)
