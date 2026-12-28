@@ -102,7 +102,7 @@ namespace cc
     {
         bounds.position = topLeft;
         screenPos_ = sf::Vector2f(target.mapCoordsToPixel(bounds.position));
-
+        screenSize_ = sf::Vector2f(target.mapCoordsToPixel(bounds.position + bounds.size)) - screenPos_;
         if (HasBoundValue())
         {
             const std::string &pillLabel = binding.displayLabel.empty() ? std::string("var") : binding.displayLabel;
@@ -331,8 +331,9 @@ namespace cc
 
         if (HasBoundValue())
         {
-            const sf::Vector2f brScreen(target.mapCoordsToPixel(bounds.position + bounds.size));
-            const sf::Vector2f pixelSize = brScreen - screenPos_;
+            const sf::Vector2f pixelSize = screenSize_;
+            // const sf::Vector2f brScreen(target.mapCoordsToPixel(bounds.position + bounds.size));
+            // const sf::Vector2f pixelSize = brScreen - screenPos_;
 
             sf::RectangleShape pill(pixelSize);
             pill.setPosition(screenPos_);
@@ -373,8 +374,9 @@ namespace cc
 
         if (dropHighlighted_)
         {
-            const sf::Vector2f brScreen(target.mapCoordsToPixel(bounds.position + bounds.size));
-            sf::RectangleShape ring(brScreen - screenPos_);
+            // const sf::Vector2f brScreen(target.mapCoordsToPixel(bounds.position + bounds.size));
+            // sf::RectangleShape ring(brScreen - screenPos_);
+            sf::RectangleShape ring(screenSize_);
             ring.setPosition(screenPos_);
             ring.setFillColor(sf::Color::Transparent);
             ring.setOutlineThickness(2.f);

@@ -309,7 +309,10 @@ namespace cc
                 {
                     bestDistance = dist;
                     bestConnectionIndex = static_cast<int>(i);
-                    bestUserSegmentIndex = wp.userSegmentIndex;
+                    // A segment ending at a user bend belongs before that bend
+                    bestUserSegmentIndex = (wp.kind == BendKind::User && wp.userSegmentIndex > 0)
+                                            ? wp.userSegmentIndex - 1
+                                            : wp.userSegmentIndex;
                 }
                 prevPoint = wp.position;
             }

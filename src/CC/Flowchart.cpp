@@ -29,37 +29,32 @@ namespace cc
 
     void Flowchart::Tick(Human *human)
     {
-        std::vector<int> newList;
-        for (int i = 0; i < nodesRunning.size(); i++)
+        std::vector<int> newList, finishedList;
+        for (int idx : nodesRunning)
         {
-            int currIdx = nodesRunning[i];
-            nodes[currIdx]->Tick(human);
+            nodes[idx]->Tick(human);
+            (nodes[idx]->finished ? finishedList : newList).push_back(idx);
+        }
 
-            if (nodes[currIdx]->finished)
+        for (int idx : finishedList)
+        {
+            for (const auto &connection : connections)
             {
-                for (int j = 0; j < connections.size(); j++)
-                {
-                    if (connections[j]->inputIndex == currIdx)
-                    {
-                        int nextIdx = connections[j]->outputIndex;
-                        if (std::find(newList.begin(), newList.end(), nextIdx) == newList.end())
-                        {
-                            nodes[nextIdx]->Reset();
-                            newList.push_back(nextIdx);
-                        }
-                    }
-                }
-            }
-            else
-            {
-                newList.push_back(currIdx);
+                if (connection->outputIndex != idx) // outputIndex is the source
+                    continue;
+
+                const int next = connection->inputIndex;
+                if (std::find(newList.begin(), newList.end(), next) != newList.end())
+                    continue;
+
+                nodes[next]->Reset();
+                newList.push_back(next);
             }
         }
+
         nodesRunning = std::move(newList);
         if (nodesRunning.empty())
-        {
             finishedTicking = true;
-        }
     }
     void Flowchart::Serialize(Serializer &s)
     {
@@ -67,6 +62,26 @@ namespace cc
         s.field("connections", connections);
         s.field("finishedTicking", finishedTicking);
         s.field("nodesRunning", nodesRunning);
+    }
+    void Flowchart::LoadStructure(Flowchart &source)
+    {
+        const std::vector<int> running = nodesRunning;
+        const bool done = finishedTicking;
+        std::vector<bool> finished;
+        for (const auto &node : nodes)
+            finished.push_back(node->finished);
+
+        Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
+        source.Serialize(writer);
+        nodes.clear();
+        connections.clear();
+        Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
+        Serialize(reader);
+
+        nodesRunning = running;
+        finishedTicking = done;
+        for (std::size_t i = 0; i < nodes.size() && i < finished.size(); ++i)
+            nodes[i]->finished = finished[i];
     }
 
 }

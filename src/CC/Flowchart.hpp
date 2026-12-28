@@ -11,6 +11,7 @@ namespace cc
         std::vector<std::unique_ptr<FlowchartNode>> nodes;
         std::vector<std::unique_ptr<FlowchartConnection>> connections;
         Flowchart();
+        void LoadStructure(Flowchart &source);
         void AddNode(FlowchartNode* node);
         void AddConnection(FlowchartConnection* connection);
         //should go through list of nodes and any that have type start are added to the nodes running list

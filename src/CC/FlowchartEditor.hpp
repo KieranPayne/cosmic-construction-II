@@ -132,7 +132,7 @@ namespace cc
             using LiteralWidget = std::variant<std::monostate, TextInput, Checkbox, Dropdown>;
             LiteralWidget widget_;
             ParamDescriptor::Target target_;
-
+            sf::Vector2f screenSize_{0.f, 0.f};
             sf::Vector2f screenPos_{0.f, 0.f};
             sf::Vector2f labelScreenPos_{0.f, 0.f};
             bool dirty_ = false;
