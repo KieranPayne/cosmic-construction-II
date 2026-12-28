@@ -1,0 +1,116 @@
+#pragma once
+
+// Private to the FlowchartEditor*.cpp files. Don't include this elsewhere.
+
+#include "FlowchartEditor.hpp"
+#include "../Main.hpp"
+#include "Utils.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <utility>
+
+namespace cc::flowchart_editor_detail
+{
+        using Editor = FlowchartEditor;
+        using BendKind = Editor::ConnectionBendKind;
+        using Definition = Editor::NodeEditorDefinition;
+        using ParamSlot = Editor::ParamSlot;
+        using RoutedConnection = Editor::RoutedConnection;
+        using ValueType = Editor::ValueType;
+        using Waypoint = Editor::ConnectionWaypoint;
+
+        inline constexpr float GRID_SIZE = 20.f;
+        inline constexpr float NODE_MARGIN = 12.f; // Margin around all contents inside a node
+        inline constexpr float TITLE_GAP = 8.f;    // Vertical gap below the node title
+        inline constexpr float SLOT_GAP = 6.f;     // Vertical gap between parameter rows
+        inline constexpr float SUB_SLOT_GAP = 8.f; // Horizontal gap between inline sub-slots (e.g. x and y)
+        inline constexpr float LABEL_GAP = 6.f;    // Horizontal gap between "Label:" and the input box
+
+        inline constexpr float PIN_RADIUS = 5.5f;
+        inline constexpr float PIN_HIT_RADIUS = 10.f;
+        inline constexpr float PIN_OUTLINE_THICKNESS = 1.5f;
+        inline constexpr float PIN_PORT_CLEARANCE = 14.f;
+        inline constexpr float NODE_OBSTACLE_PADDING = 12.f; // > GRID_SIZE * 0.5f so no grid step can cross a padded node
+
+        inline constexpr float CONNECTION_THICKNESS = 4.f;
+        inline constexpr float CONNECTION_HIT_DISTANCE = 9.f;
+        inline constexpr float USER_BEND_RADIUS = 4.5f;
+
+        inline constexpr sf::Color CONNECTION_COLOR(220, 226, 238);
+        inline constexpr sf::Color PREVIEW_CONNECTION_COLOR(255, 222, 110);
+        inline constexpr sf::Color USER_BEND_COLOR(255, 200, 70);
+        inline constexpr sf::Color PIN_FILL_COLOR(235, 240, 248);
+        inline constexpr sf::Color PIN_HIGHLIGHT_COLOR(255, 222, 95);
+        inline constexpr sf::Color PIN_OUTLINE_COLOR(32, 36, 44);
+
+        inline constexpr unsigned int PARAM_FONT_SIZE = 14;
+        inline constexpr unsigned int TITLE_FONT_SIZE = 17;
+        inline constexpr sf::Vector2f SLOT_SIZE{28.f, 20.f};
+
+        // RAII guard that switches to a 1:1 screen-pixel view and restores the previous view on exit.
+        class ScreenSpaceScope
+        {
+        public:
+            explicit ScreenSpaceScope(sf::RenderTarget &target)
+                : target_(target), previousView_(target.getView())
+            {
+                const sf::Vector2f targetSize(target_.getSize());
+                target_.setView(sf::View(sf::FloatRect({0.f, 0.f}, targetSize)));
+            }
+
+            ~ScreenSpaceScope() { target_.setView(previousView_); }
+
+            ScreenSpaceScope(const ScreenSpaceScope &) = delete;
+            ScreenSpaceScope &operator=(const ScreenSpaceScope &) = delete;
+
+        private:
+            sf::RenderTarget &target_;
+            sf::View previousView_;
+        };
+
+        struct DirectionOption
+        {
+            const char *label;
+            const char *value;
+        };
+
+        constexpr std::array<DirectionOption, 5> DIRECTION_OPTIONS{{
+            {"Up", "0"},
+            {"Right", "1"},
+            {"Down", "2"},
+            {"Left", "3"},
+            {"Current Direction", "4"},
+        }};
+
+        inline bool IsValidZoom(float zoom)
+        {
+            return zoom > 0.0001f && std::isfinite(zoom);
+        }
+
+        inline sf::Vector2f SnapToGrid(sf::Vector2f position)
+        {
+            return {
+                std::round(position.x / GRID_SIZE) * GRID_SIZE,
+                std::round(position.y / GRID_SIZE) * GRID_SIZE};
+        }
+
+        inline float DistanceSquared(sf::Vector2f a, sf::Vector2f b)
+        {
+            const sf::Vector2f d = b - a;
+            return d.x * d.x + d.y * d.y;
+        }
+
+        inline unsigned int ComputeScaledCharSize(unsigned int baseSize, float zoom)
+        {
+            return std::max(1u, static_cast<unsigned int>(std::round(baseSize * zoom)));
+        }
+
+        inline float MeasureTextWidth(const std::string &text, unsigned int charSize)
+        {
+            sf::Text measured(defaultFont, text, charSize);
+            const sf::FloatRect bounds = measured.getLocalBounds();
+            return bounds.position.x + bounds.size.x;
+        }
+}
