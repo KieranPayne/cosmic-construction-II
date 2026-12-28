@@ -1330,7 +1330,7 @@ namespace cc
                 const bool hasTarget = hoveredInputNodeIndex.has_value();
                 const sf::Vector2f endPoint = hasTarget
                                                   ? editorNodes[*hoveredInputNodeIndex].GetInputPinPosition()
-                                                  : renderTarget->mapPixelToCoords(sf::Vector2i(mouseScreenPos));
+                                                  : SnapToGrid(renderTarget->mapPixelToCoords(sf::Vector2i(mouseScreenPos)));
                 const RoutedConnection routed = BuildRoutedConnection(
                     sourceNode.GetOutputPinPosition(),
                     pendingConnection->bendPoints,
