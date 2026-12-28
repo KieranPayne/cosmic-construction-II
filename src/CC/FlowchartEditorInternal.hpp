@@ -113,4 +113,5 @@ namespace cc::flowchart_editor_detail
             const sf::FloatRect bounds = measured.getLocalBounds();
             return bounds.position.x + bounds.size.x;
         }
+        inline constexpr sf::Color ACTIVE_COLOR(80, 255, 120);
 }

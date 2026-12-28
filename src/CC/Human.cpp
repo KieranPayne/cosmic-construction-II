@@ -14,24 +14,23 @@ namespace cc
         // tree chopping behaviour with flowcharts
         auto *start = new FlowchartStartNode();
         float scale = 5.f;
-        start->position = {-50.f * scale,50.f * scale};
+        start->position = {-50.f * scale, 50.f * scale};
         auto *walkToTree = new FlowchartAction();
         walkToTree->SetAction(ActionType::PATHFIND, ActionPathfindParams{
                                                         .goalIsPosition = false,
                                                         .goalType = TileInfo::nameLookup["Tree"]->id});
-        walkToTree->position = {0.f * scale,50.f * scale};
+        walkToTree->position = {0.f * scale, 50.f * scale};
         auto *chopTree = new FlowchartAction();
         chopTree->SetAction(ActionType::DESTROY_TILE, ActionDestroyTileParams{
-                                                          .direction = 4
-                                                      });
-        chopTree->position = {40.f * scale,80.f * scale};
+                                                          .direction = 4});
+        chopTree->position = {40.f * scale, 80.f * scale};
 
         auto *pickUpWood = new FlowchartAction();
         pickUpWood->SetAction(ActionType::PICK_UP_ITEM, ActionPickUpItemParams{
                                                             .type = ItemData::ItemType::WOOD,
                                                             .pickUpInFront = true,
                                                             .direction = 4});
-        pickUpWood->position = {0.f * scale,120.f * scale};
+        pickUpWood->position = {0.f * scale, 120.f * scale};
 
         flowchart.AddNode(start);      // index 0
         flowchart.AddNode(walkToTree); // index 1
@@ -41,8 +40,8 @@ namespace cc
         auto connect = [&](int from, int to)
         {
             auto *c = new FlowchartConnection();
-            c->inputIndex = from;
-            c->outputIndex = to;
+            c->outputIndex = from; // leaves from the bottom pin
+            c->inputIndex = to;    // enters the top pin
             flowchart.AddConnection(c);
         };
 
@@ -143,7 +142,7 @@ namespace cc
     void Human::SetCurrAction(Action *action)
     {
         currAction.reset(action);
-        if (planet != nullptr)
+        if (currAction && planet != nullptr)
         {
             currAction->SetPointers(this);
         }

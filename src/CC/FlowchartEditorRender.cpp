@@ -93,7 +93,7 @@ namespace cc
         }
     }
 
-    void FlowchartEditor::DrawConnections(sf::Vector2f mouseScreenPos) const
+    void FlowchartEditor::DrawConnections(sf::Vector2f mouseScreenPos, const Flowchart *live) const
     {
         const std::size_t nodeCount = editorNodes.size();
         const std::size_t count = std::min(workingFlowchart.connections.size(), routedConnections.size());
@@ -123,7 +123,7 @@ namespace cc
             drawFull(editorNodes[fromIdx].GetOutputPinPosition(),
                      routedConnections[i],
                      editorNodes[toIdx].GetInputPinPosition(),
-                     CONNECTION_COLOR);
+                     live && live->IsConnectionActive(connection->id) ? ACTIVE_COLOR : CONNECTION_COLOR);
         }
 
         if (pendingConnection && pendingConnection->outputNodeIndex >= 0 &&
@@ -162,7 +162,9 @@ namespace cc
             EnsureRoutesUpdated();
 
             DrawGrid(transform);
-            DrawConnections(inputState.mousePosition);
+            const Human *human = findHuman ? findHuman(targetHumanId) : nullptr;
+            const Flowchart *live = human ? &human->flowchart : nullptr;
+            DrawConnections(inputState.mousePosition, live);
 
             for (int i = 0; i < static_cast<int>(editorNodes.size()); ++i)
             {
@@ -170,6 +172,15 @@ namespace cc
                 const bool highlightOut = (hoveredOutputNodeIndex.has_value() && *hoveredOutputNodeIndex == i) ||
                                           (pendingConnection && pendingConnection->outputNodeIndex == i);
                 editorNodes[i].Render(*this, transform, highlightIn, highlightOut);
+                if (live && live->IsNodeRunning(editorNodes[i].node->id))
+                {
+                    sf::RectangleShape outline(editorNodes[i].bounds.size);
+                    outline.setPosition(editorNodes[i].bounds.position);
+                    outline.setFillColor(sf::Color::Transparent);
+                    outline.setOutlineThickness(3.f);
+                    outline.setOutlineColor(ACTIVE_COLOR);
+                    renderTarget->draw(outline);
+                }
             }
 
             // Overlay pass: render open dropdown menus on top of all nodes and slots.

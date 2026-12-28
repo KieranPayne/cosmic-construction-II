@@ -180,6 +180,7 @@ namespace cc
         };
 
         static void RegisterNodeDefinition(NodeEditorDefinition definition);
+        std::function<Human *(uint64_t)> findHuman;
 
     private:
         struct PendingConnection
@@ -193,7 +194,6 @@ namespace cc
         bool flowchartDirty = false;
         bool routesDirty = false;
         uint64_t targetHumanId = 0;
-        Human *targetHuman = nullptr;
         Flowchart workingFlowchart;
         std::vector<EditorNode> editorNodes;
         std::vector<RoutedConnection> routedConnections;
@@ -234,7 +234,7 @@ namespace cc
 
         void DrawGrid(const ScreenTransform &transform);
         void DrawRoutedConnection(const RoutedConnection &routed, sf::Color color) const;
-        void DrawConnections(sf::Vector2f mouseScreenPos) const;
+        void DrawConnections(sf::Vector2f mouseScreenPos, const Flowchart *live) const;
 
     public:
         explicit FlowchartEditor(sf::RenderTarget *renderTarget);

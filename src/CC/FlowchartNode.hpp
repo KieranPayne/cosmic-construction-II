@@ -24,6 +24,7 @@ namespace cc
     class FlowchartNode
     {
     public:
+        int id = 0;
         static FlowchartNode* CreateFlowchartNodeFromType(FlowchartNodeType type);
 
         FlowchartNodeType type = FlowchartNodeType::NONE;
@@ -52,6 +53,7 @@ namespace cc
             s.field("name", name);
             s.field("finished", finished);
             s.field("position",position);
+            s.field("id",id);
         }
 
         virtual void Tick(Human* human) {}

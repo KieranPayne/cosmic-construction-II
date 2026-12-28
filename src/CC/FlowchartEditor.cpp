@@ -38,19 +38,12 @@ namespace cc
 
     void FlowchartEditor::Hide()
     {
-        if (targetHuman && flowchartDirty)
+        if (flowchartDirty && findHuman)
         {
-            Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
-            workingFlowchart.Serialize(writer);
-
-            targetHuman->flowchart.nodes.clear();
-            targetHuman->flowchart.connections.clear();
-
-            Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
-            targetHuman->flowchart.Serialize(reader);
+            if (Human *human = findHuman(targetHumanId))
+                human->flowchart.LoadStructure(workingFlowchart);
         }
-
-        targetHuman = nullptr;
+        targetHumanId = 0;
         targetHumanId = 0;
         flowchartDirty = false;
         routesDirty = false;
@@ -66,7 +59,6 @@ namespace cc
         if (!human)
             return;
 
-        targetHuman = human;
         targetHumanId = human->id;
         flowchartDirty = false;
         routesDirty = true;
@@ -75,7 +67,7 @@ namespace cc
         pendingConnection.reset();
         hoveredInputNodeIndex.reset();
         hoveredOutputNodeIndex.reset();
-
+        human->flowchart.EnsureIds();
         Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
         human->flowchart.Serialize(writer);
 

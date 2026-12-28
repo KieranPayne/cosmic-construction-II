@@ -52,6 +52,21 @@ namespace cc
 		// }
 		knowledgeGraph = std::make_unique<KnowledgeGraph>(renderTarget, world->knowledgeDatabase);
 		flowchartEditor = std::make_unique<FlowchartEditor>(renderTarget);
+		flowchartEditor->findHuman = [this](uint64_t id) -> Human *
+		{
+			if (!world)
+				return nullptr;
+
+			for (auto &planet : world->planets)
+			{
+				for (auto &entity : planet->entities)
+				{
+					if (entity && entity->id == id && entity->type == Entity::HUMAN)
+						return static_cast<Human *>(entity.get());
+				}
+			}
+			return nullptr;
+		};
 	}
 
 	void Client::Tick()

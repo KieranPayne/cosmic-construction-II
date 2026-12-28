@@ -108,7 +108,7 @@ namespace cc
         connection->inputIndex = inputNodeIndex;
         connection->bendPoints = std::move(bendPoints);
         workingFlowchart.connections.push_back(std::move(connection));
-
+        workingFlowchart.EnsureIds();
         flowchartDirty = true;
         routesDirty = true;
         EnsureRoutesUpdated();

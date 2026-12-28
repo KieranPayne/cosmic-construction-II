@@ -25,36 +25,57 @@ namespace cc
             }
         }
         finishedTicking = nodesRunning.empty();
+        EnsureIds();
+        activeConnections.clear();
+        activeTicksLeft.clear();
     }
 
     void Flowchart::Tick(Human *human)
     {
-        std::vector<int> newList, finishedList;
-        for (int idx : nodesRunning)
+        // Advance signals travelling along connections
+        for (std::size_t i = 0; i < activeConnections.size();)
         {
-            nodes[idx]->Tick(human);
-            (nodes[idx]->finished ? finishedList : newList).push_back(idx);
-        }
-
-        for (int idx : finishedList)
-        {
-            for (const auto &connection : connections)
+            if (--activeTicksLeft[i] > 0)
             {
-                if (connection->outputIndex != idx) // outputIndex is the source
-                    continue;
+                ++i;
+                continue;
+            }
 
-                const int next = connection->inputIndex;
-                if (std::find(newList.begin(), newList.end(), next) != newList.end())
-                    continue;
+            const int next = connections[activeConnections[i]]->inputIndex;
+            activeConnections.erase(activeConnections.begin() + i);
+            activeTicksLeft.erase(activeTicksLeft.begin() + i);
 
+            if (std::find(nodesRunning.begin(), nodesRunning.end(), next) == nodesRunning.end())
+            {
                 nodes[next]->Reset();
-                newList.push_back(next);
+                nodesRunning.push_back(next);
             }
         }
 
-        nodesRunning = std::move(newList);
-        if (nodesRunning.empty())
-            finishedTicking = true;
+        // Tick nodes; finished ones send signals down their connections
+        std::vector<int> stillRunning;
+        for (int idx : nodesRunning)
+        {
+            nodes[idx]->Tick(human);
+            if (!nodes[idx]->finished)
+            {
+                stillRunning.push_back(idx);
+                continue;
+            }
+
+            for (int c = 0; c < static_cast<int>(connections.size()); ++c)
+            {
+                if (connections[c]->outputIndex == idx &&
+                    std::find(activeConnections.begin(), activeConnections.end(), c) == activeConnections.end())
+                {
+                    activeConnections.push_back(c);
+                    activeTicksLeft.push_back(TICKS_PER_CONNECTION);
+                }
+            }
+        }
+
+        nodesRunning = std::move(stillRunning);
+        finishedTicking = nodesRunning.empty() && activeConnections.empty();
     }
     void Flowchart::Serialize(Serializer &s)
     {
@@ -62,6 +83,22 @@ namespace cc
         s.field("connections", connections);
         s.field("finishedTicking", finishedTicking);
         s.field("nodesRunning", nodesRunning);
+        s.field("nextId", nextId);
+        s.field("activeConnections", activeConnections);
+        s.field("activeTicksLeft", activeTicksLeft);
+    }
+    bool Flowchart::IsNodeRunning(int id) const
+    {
+        return std::any_of(nodesRunning.begin(), nodesRunning.end(),
+                           [&](int i)
+                           { return nodes[i]->id == id; });
+    }
+
+    bool Flowchart::IsConnectionActive(int id) const
+    {
+        return std::any_of(activeConnections.begin(), activeConnections.end(),
+                           [&](int i)
+                           { return connections[i]->id == id; });
     }
     void Flowchart::LoadStructure(Flowchart &source)
     {
@@ -82,6 +119,16 @@ namespace cc
         finishedTicking = done;
         for (std::size_t i = 0; i < nodes.size() && i < finished.size(); ++i)
             nodes[i]->finished = finished[i];
+    }
+
+    void Flowchart::EnsureIds()
+    {
+        for (auto &node : nodes)
+            if (node->id == 0)
+                node->id = nextId++;
+        for (auto &connection : connections)
+            if (connection->id == 0)
+                connection->id = nextId++;
     }
 
 }
