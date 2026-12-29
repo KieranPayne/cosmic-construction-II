@@ -51,7 +51,8 @@ namespace cc
         renderTarget->draw(dots);
     }
 
-    void FlowchartEditor::DrawRoutedConnection(const RoutedConnection &routed, sf::Color color) const
+    void FlowchartEditor::DrawRoutedConnection(const RoutedConnection &routed, sf::Color color, float thickness,
+                                               bool drawBendHandles) const
     {
         if (routed.waypoints.size() < 2)
             return;
@@ -62,11 +63,11 @@ namespace cc
                      routed.waypoints[i].position,
                      routed.waypoints[i + 1].position,
                      color,
-                     CONNECTION_THICKNESS);
+                     thickness);
         }
 
         // Fill corner joints smoothly and highlight user-placed bends distinctly from pathfinding bends.
-        const float autoJointRadius = CONNECTION_THICKNESS * 0.5f;
+        const float autoJointRadius = thickness * 0.5f;
         sf::CircleShape joint(autoJointRadius, 16);
         joint.setOrigin({autoJointRadius, autoJointRadius});
         joint.setFillColor(color);
@@ -80,7 +81,7 @@ namespace cc
         for (std::size_t i = 1; i + 1 < routed.waypoints.size(); ++i)
         {
             const Waypoint &wp = routed.waypoints[i];
-            if (wp.kind == BendKind::User)
+            if (wp.kind == BendKind::User && drawBendHandles)
             {
                 userHandle.setPosition(wp.position);
                 renderTarget->draw(userHandle);
@@ -93,12 +94,48 @@ namespace cc
         }
     }
 
+    void FlowchartEditor::DrawHoveredBend() const
+    {
+        const FlowchartTarget &target = HighlightedTarget();
+        if (target.kind != FlowchartTarget::Kind::Bend ||
+            target.connectionIndex >= static_cast<int>(workingFlowchart.connections.size()))
+            return;
+
+        const auto &bends = workingFlowchart.connections[target.connectionIndex]->bendPoints;
+        if (target.bendIndex >= static_cast<int>(bends.size()))
+            return;
+
+        sf::CircleShape handle(HOVER_BEND_RADIUS, 20);
+        handle.setOrigin({HOVER_BEND_RADIUS, HOVER_BEND_RADIUS});
+        handle.setPosition(SnapToGrid(bends[target.bendIndex]));
+        handle.setFillColor(USER_BEND_COLOR);
+        handle.setOutlineThickness(2.5f);
+        handle.setOutlineColor(HOVER_GLOW_INNER);
+        renderTarget->draw(handle);
+    }
+
+    void FlowchartEditor::DrawNodeHalo(const EditorNode &editorNode, float inset) const
+    {
+        auto ring = [&](float offset, float thickness, sf::Color color)
+        {
+            sf::RectangleShape shape(editorNode.bounds.size + sf::Vector2f{offset, offset} * 2.f);
+            shape.setPosition(editorNode.bounds.position - sf::Vector2f{offset, offset});
+            shape.setFillColor(sf::Color::Transparent);
+            shape.setOutlineThickness(thickness);
+            shape.setOutlineColor(color);
+            renderTarget->draw(shape);
+        };
+        ring(inset, 2.f, HOVER_GLOW_INNER);
+        ring(inset + 2.f, 4.f, HOVER_GLOW_OUTER);
+    }
+
     void FlowchartEditor::DrawConnections(sf::Vector2f mouseScreenPos, const Flowchart *live) const
     {
         const std::size_t nodeCount = editorNodes.size();
         const std::size_t count = std::min(workingFlowchart.connections.size(), routedConnections.size());
 
-        auto drawFull = [&](sf::Vector2f startPin, const RoutedConnection &inner, sf::Vector2f endPoint, sf::Color color)
+        auto drawFull = [&](sf::Vector2f startPin, const RoutedConnection &inner, sf::Vector2f endPoint, sf::Color color,
+                            float thickness = CONNECTION_THICKNESS, bool drawBendHandles = true)
         {
             RoutedConnection full;
             full.waypoints.reserve(inner.waypoints.size() + 2);
@@ -106,25 +143,42 @@ namespace cc
             full.waypoints.insert(full.waypoints.end(), inner.waypoints.begin(), inner.waypoints.end());
             const std::size_t lastSeg = inner.waypoints.empty() ? 0 : inner.waypoints.back().userSegmentIndex;
             full.waypoints.push_back({endPoint, BendKind::Pathfinding, lastSeg});
-            DrawRoutedConnection(full, color);
+            DrawRoutedConnection(full, color, thickness, drawBendHandles);
         };
 
-        for (std::size_t i = 0; i < count; ++i)
+        const FlowchartTarget &highlighted = HighlightedTarget();
+        const int hovered = highlighted.kind == FlowchartTarget::Kind::Connection ? highlighted.connectionIndex : -1;
+
+        auto drawConnection = [&](std::size_t i, bool isHovered)
         {
             const FlowchartConnection *connection = workingFlowchart.connections[i].get();
             if (!connection || connection->outputIndex < 0 || connection->inputIndex < 0)
-                continue;
+                return;
 
             const auto fromIdx = static_cast<std::size_t>(connection->outputIndex);
             const auto toIdx = static_cast<std::size_t>(connection->inputIndex);
             if (fromIdx >= nodeCount || toIdx >= nodeCount || !editorNodes[fromIdx].node || !editorNodes[toIdx].node)
-                continue;
+                return;
 
-            drawFull(editorNodes[fromIdx].GetOutputPinPosition(),
-                     routedConnections[i],
-                     editorNodes[toIdx].GetInputPinPosition(),
-                     live && live->IsConnectionActive(connection->id) ? ACTIVE_COLOR : CONNECTION_COLOR);
+            const sf::Vector2f start = editorNodes[fromIdx].GetOutputPinPosition();
+            const sf::Vector2f end = editorNodes[toIdx].GetInputPinPosition();
+            const sf::Color color = live && live->IsConnectionActive(connection->id) ? ACTIVE_COLOR : CONNECTION_COLOR;
+
+            if (isHovered)
+                drawFull(start, routedConnections[i], end, HOVER_WIRE_GLOW, HOVER_GLOW_THICKNESS, false);
+            drawFull(start, routedConnections[i], end, color,
+                     isHovered ? HOVER_CONNECTION_THICKNESS : CONNECTION_THICKNESS);
+        };
+
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (static_cast<int>(i) != hovered)
+                drawConnection(i, false);
         }
+        // Drawn after the others so it can be traced where wires cross.
+        if (hovered >= 0 && static_cast<std::size_t>(hovered) < count)
+            drawConnection(static_cast<std::size_t>(hovered), true);
+        DrawHoveredBend();
 
         if (pendingConnection && pendingConnection->outputNodeIndex >= 0 &&
             static_cast<std::size_t>(pendingConnection->outputNodeIndex) < nodeCount)
@@ -171,8 +225,15 @@ namespace cc
                 const bool highlightIn = hoveredInputNodeIndex.has_value() && *hoveredInputNodeIndex == i;
                 const bool highlightOut = (hoveredOutputNodeIndex.has_value() && *hoveredOutputNodeIndex == i) ||
                                           (pendingConnection && pendingConnection->outputNodeIndex == i);
-                editorNodes[i].Render(*this, transform, highlightIn, highlightOut);
-                if (live && live->IsNodeRunning(editorNodes[i].node->id))
+                const FlowchartTarget &target = HighlightedTarget();
+                const bool hovered = target.kind == FlowchartTarget::Kind::Node && target.nodeIndex == i;
+                const bool running = live && live->IsNodeRunning(editorNodes[i].node->id);
+
+                // Before the node so pins stay on top; outside the running outline so both show.
+                if (hovered)
+                    DrawNodeHalo(editorNodes[i], running ? 3.f : 0.f);
+                editorNodes[i].Render(*this, transform, highlightIn, highlightOut, hovered);
+                if (running)
                 {
                     sf::RectangleShape outline(editorNodes[i].bounds.size);
                     outline.setPosition(editorNodes[i].bounds.position);

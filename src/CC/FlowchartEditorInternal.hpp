@@ -23,6 +23,7 @@ namespace cc::flowchart_editor_detail
 
         inline constexpr float GRID_SIZE = 20.f;
         inline constexpr float NODE_MARGIN = 12.f; // Margin around all contents inside a node
+        inline constexpr float COMPACT_MARGIN = 8.f; // Top and bottom margin of a node without parameters
         inline constexpr float TITLE_GAP = 8.f;    // Vertical gap below the node title
         inline constexpr float SLOT_GAP = 6.f;     // Vertical gap between parameter rows
         inline constexpr float SUB_SLOT_GAP = 8.f; // Horizontal gap between inline sub-slots (e.g. x and y)
@@ -114,4 +115,13 @@ namespace cc::flowchart_editor_detail
             return bounds.position.x + bounds.size.x;
         }
         inline constexpr sf::Color ACTIVE_COLOR(80, 255, 120);
+
+        // Hover highlighting
+        inline constexpr sf::Color HOVER_GLOW_INNER(255, 255, 255, 170);
+        inline constexpr sf::Color HOVER_GLOW_OUTER(255, 255, 255, 60);
+        inline constexpr sf::Color HOVER_WIRE_GLOW(125, 135, 160); // opaque, so overlapping segments don't show
+        inline constexpr float HOVER_CONNECTION_THICKNESS = 6.f;
+        inline constexpr float HOVER_GLOW_THICKNESS = 12.f;
+        inline constexpr float HOVER_BEND_RADIUS = USER_BEND_RADIUS * 1.6f;
+        inline constexpr float HOVER_NODE_LIGHTEN = 0.12f;
 }

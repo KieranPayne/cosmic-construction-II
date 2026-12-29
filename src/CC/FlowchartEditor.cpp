@@ -190,6 +190,12 @@ namespace cc
         if (!mouseCaptured)
             camera.Update(dt, inputState, renderTarget);
 
+        // Done last, so it reflects this frame's edits and camera movement.
+        const bool canHover = renderTarget && !mouseCaptured && !inputState.mouseIsBlocked &&
+                              !draggedNode && !pendingConnection;
+        hoverTarget = canHover ? FindTargetAt(ScreenToWorld(sf::Vector2i(inputState.mousePosition)))
+                               : FlowchartTarget{};
+
         return keyboardCaptured || mouseCaptured;
     }
 

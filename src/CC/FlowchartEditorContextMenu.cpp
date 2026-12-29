@@ -40,6 +40,7 @@ namespace cc
     void FlowchartEditor::OpenContextMenu(const FlowchartTarget &target, sf::Vector2f screenPos)
     {
         contextMenu.Clear();
+        menuTarget = target;
         for (const ContextAction &action : GetContextActions())
         {
             if (action.appliesTo != target.kind)

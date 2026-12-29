@@ -11,12 +11,14 @@ namespace cc
     {
         flowchartDirty = true;
         routesDirty = true;
+        hoverTarget = {}; // its indices may no longer be valid
         SyncNodeLayouts();
     }
 
     void FlowchartEditor::ResetInteraction()
     {
         contextMenu.Close();
+        hoverTarget = {};
         placingPreview.reset();
         placingNode.reset();
         draggedNode = nullptr;

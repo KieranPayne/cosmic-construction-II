@@ -166,7 +166,8 @@ namespace cc
             bool SyncWithNode();
             void UpdateLayout(const FlowchartEditor &editor, const ScreenTransform &transform);
             void Render(const FlowchartEditor &editor, const ScreenTransform &transform,
-                        bool highlightInputPin = false, bool highlightOutputPin = false) const;
+                        bool highlightInputPin = false, bool highlightOutputPin = false,
+                        bool hovered = false) const;
         };
 
         struct NodeEditorDefinition
@@ -219,6 +220,9 @@ namespace cc
         };
 
         ContextMenu contextMenu{defaultFont};
+        FlowchartTarget hoverTarget; // what a right-click would hit
+        FlowchartTarget menuTarget;  // what the open menu acts on
+        const FlowchartTarget &HighlightedTarget() const { return contextMenu.IsOpen() ? menuTarget : hoverTarget; }
         std::unique_ptr<FlowchartNode> placingNode;
         std::optional<EditorNode> placingPreview;
 
@@ -273,7 +277,10 @@ namespace cc
         void UpdateConnectionClick(InputState &inputState, bool &mouseCaptured);
 
         void DrawGrid(const ScreenTransform &transform);
-        void DrawRoutedConnection(const RoutedConnection &routed, sf::Color color) const;
+        void DrawRoutedConnection(const RoutedConnection &routed, sf::Color color, float thickness,
+                                  bool drawBendHandles = true) const;
+        void DrawHoveredBend() const;
+        void DrawNodeHalo(const EditorNode &editorNode, float inset) const;
         void DrawConnections(sf::Vector2f mouseScreenPos, const Flowchart *live) const;
 
     public:

@@ -196,7 +196,8 @@ namespace cc
         }
 
         const float innerHeight = titleHeight + (slotCount > 0 ? TITLE_GAP + slotsHeight : 0.f);
-        const sf::Vector2f nodeSize{maxContentWidth + NODE_MARGIN * 2.f, innerHeight + NODE_MARGIN * 2.f};
+        const float verticalMargin = slotCount > 0 ? NODE_MARGIN : COMPACT_MARGIN;
+        const sf::Vector2f nodeSize{maxContentWidth + NODE_MARGIN * 2.f, innerHeight + verticalMargin * 2.f};
         const sf::Vector2f topLeft = node->position - nodeSize * 0.5f;
         bounds = sf::FloatRect(topLeft, nodeSize);
 
@@ -220,7 +221,8 @@ namespace cc
     void FlowchartEditor::EditorNode::Render(const FlowchartEditor &editor,
                                              const ScreenTransform &transform,
                                              bool highlightInputPin,
-                                             bool highlightOutputPin) const
+                                             bool highlightOutputPin,
+                                             bool hovered) const
     {
         if (!node)
             return;
@@ -235,7 +237,13 @@ namespace cc
         const sf::Vector2f nodeSize = bounds.size;
 
         // Draw node background and title divider in world space.
-        const sf::Color nodeColor = editor.GetNodeColor(*node);
+        sf::Color nodeColor = editor.GetNodeColor(*node);
+        if (hovered)
+        {
+            auto lighten = [](std::uint8_t channel)
+            { return static_cast<std::uint8_t>(channel + (255 - channel) * HOVER_NODE_LIGHTEN); };
+            nodeColor = {lighten(nodeColor.r), lighten(nodeColor.g), lighten(nodeColor.b), nodeColor.a};
+        }
         const sf::Color dividerColor(
             static_cast<uint8_t>(nodeColor.r * 0.7f),
             static_cast<uint8_t>(nodeColor.g * 0.7f),
@@ -247,10 +255,10 @@ namespace cc
         const float dividerX = topLeft.x + (nodeSize.x - dividerWidth) * 0.5f;
         const float dividerY = topLeft.y + NODE_MARGIN + titleHeight + (TITLE_GAP - dividerHeight) * 0.3f;
 
-        editor.renderTarget->draw(FormArr({
-            MakeRectPoly({topLeft, nodeSize}, nodeColor),
-            MakeRectPoly({{dividerX, dividerY}, {dividerWidth, dividerHeight}}, dividerColor),
-        }));
+        std::vector<std::vector<sf::Vertex>> polys{MakeRectPoly({topLeft, nodeSize}, nodeColor)};
+        if (!paramSlots.empty())
+            polys.push_back(MakeRectPoly({{dividerX, dividerY}, {dividerWidth, dividerHeight}}, dividerColor));
+        editor.renderTarget->draw(FormArr(polys));
 
         // Draw incoming (top) and outgoing (bottom) connection pins in world space.
         auto drawPin = [&](sf::Vector2f pinCenter, bool highlighted)
@@ -267,8 +275,10 @@ namespace cc
         drawPin(GetInputPinPosition(), highlightInputPin);
         drawPin(GetOutputPinPosition(), highlightOutputPin);
 
-        const sf::Vector2f titleScreenCenter(
-            editor.renderTarget->mapCoordsToPixel({node->position.x, topLeft.y + NODE_MARGIN + titleHeight * 0.5f}));
+        // Without parameters, the title sits in the middle of the node.
+        const float titleCenterY = paramSlots.empty() ? topLeft.y + nodeSize.y * 0.5f
+                                                      : topLeft.y + NODE_MARGIN + titleHeight * 0.5f;
+        const sf::Vector2f titleScreenCenter(editor.renderTarget->mapCoordsToPixel({node->position.x, titleCenterY}));
 
         const unsigned int scaledTitleCharSize = ComputeScaledCharSize(TITLE_FONT_SIZE, transform.zoom);
         const unsigned int scaledParamCharSize = ComputeScaledCharSize(PARAM_FONT_SIZE, transform.zoom);
