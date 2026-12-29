@@ -168,6 +168,8 @@ namespace cc
             void Render(const FlowchartEditor &editor, const ScreenTransform &transform,
                         bool highlightInputPin = false, bool highlightOutputPin = false,
                         bool hovered = false) const;
+            // Call before Render, which covers everything but the outer edge.
+            void DrawRunningOutline(sf::RenderTarget &target) const;
         };
 
         struct NodeEditorDefinition
@@ -285,6 +287,10 @@ namespace cc
         void DrawConnections(sf::Vector2f mouseScreenPos, const Flowchart *live) const;
 
     public:
+        bool ViolatesNodeSpacing(const FlowchartNode *ignoreNode,
+                                 sf::Vector2f candidatePos,
+                                 sf::Vector2f boundsOffset,
+                                 sf::Vector2f nodeSize) const;
         explicit FlowchartEditor(sf::RenderTarget *renderTarget);
         ~FlowchartEditor();
 

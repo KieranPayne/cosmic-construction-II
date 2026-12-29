@@ -135,8 +135,18 @@ namespace cc
         const std::size_t nodeCount = editorNodes.size();
         const std::size_t count = std::min(workingFlowchart.connections.size(), routedConnections.size());
 
+        auto drawSquare = [&](sf::Vector2f center, float side, sf::Color color)
+        {
+            sf::RectangleShape square({side, side});
+            square.setOrigin({side * 0.5f, side * 0.5f});
+            square.setPosition(center);
+            square.setFillColor(color);
+            renderTarget->draw(square);
+        };
+
         auto drawFull = [&](sf::Vector2f startPin, const RoutedConnection &inner, sf::Vector2f endPoint, sf::Color color,
-                            float thickness = CONNECTION_THICKNESS, bool drawBendHandles = true)
+                            float thickness = CONNECTION_THICKNESS, bool drawBendHandles = true,
+                            bool endsAtPin = true)
         {
             RoutedConnection full;
             full.waypoints.reserve(inner.waypoints.size() + 2);
@@ -145,6 +155,12 @@ namespace cc
             const std::size_t lastSeg = inner.waypoints.empty() ? 0 : inner.waypoints.back().userSegmentIndex;
             full.waypoints.push_back({endPoint, BendKind::Pathfinding, lastSeg});
             DrawRoutedConnection(full, color, thickness, drawBendHandles);
+
+            // A cap over each pin. It grows with the thickness, so the border pass outlines the fill pass.
+            // At normal thickness the border exactly covers the pin. A loose end just gets a small cap.
+            const float capSide = thickness + PIN_SIZE - (CONNECTION_THICKNESS + CONNECTION_BORDER * 2.f);
+            drawSquare(startPin, capSide, color);
+            drawSquare(endPoint, endsAtPin ? capSide : thickness, color);
         };
 
         const FlowchartTarget &highlighted = HighlightedTarget();
@@ -213,8 +229,19 @@ namespace cc
                     endPoint,
                     hasTarget);
 
-                drawFull(sourceNode.GetOutputPinPosition(), routed, endPoint, PREVIEW_CONNECTION_COLOR);
+                drawFull(sourceNode.GetOutputPinPosition(), routed, endPoint, CONNECTION_BORDER_COLOR,
+                         CONNECTION_THICKNESS + CONNECTION_BORDER * 2.f, false, hasTarget);
+                drawFull(sourceNode.GetOutputPinPosition(), routed, endPoint, PREVIEW_CONNECTION_COLOR,
+                         CONNECTION_THICKNESS, true, hasTarget);
             }
+        }
+
+        // Repeat the hovered pin's highlight, which a wire's cap would otherwise hide.
+        if (!pendingConnection && hoveredOutputNodeIndex &&
+            static_cast<std::size_t>(*hoveredOutputNodeIndex) < nodeCount)
+        {
+            const float centerSide = PIN_SIZE - (NODE_OUTLINE_THICKNESS + PIN_RING_THICKNESS) * 2.f;
+            drawSquare(editorNodes[*hoveredOutputNodeIndex].GetOutputPinPosition(), centerSide, PIN_HIGHLIGHT_COLOR);
         }
     }
 
@@ -235,7 +262,6 @@ namespace cc
             DrawGrid(transform);
             const Human *human = findHuman ? findHuman(targetHumanId) : nullptr;
             const Flowchart *live = human ? &human->flowchart : nullptr;
-            DrawConnections(inputState.mousePosition, live);
 
             for (int i = 0; i < static_cast<int>(editorNodes.size()); ++i)
             {
@@ -246,20 +272,16 @@ namespace cc
                 const bool hovered = target.kind == FlowchartTarget::Kind::Node && target.nodeIndex == i;
                 const bool running = live && live->IsNodeRunning(editorNodes[i].node->id);
 
-                // Before the node so pins stay on top; outside the running outline so both show.
+                // Both go before the node, which is drawn over their inner parts.
                 if (hovered)
-                    DrawNodeHalo(editorNodes[i], running ? 3.f : 0.f);
-                editorNodes[i].Render(*this, transform, highlightIn, highlightOut, hovered);
+                    DrawNodeHalo(editorNodes[i], running ? RUNNING_OUTLINE_THICKNESS : 0.f);
                 if (running)
-                {
-                    sf::RectangleShape outline(editorNodes[i].bounds.size);
-                    outline.setPosition(editorNodes[i].bounds.position);
-                    outline.setFillColor(sf::Color::Transparent);
-                    outline.setOutlineThickness(3.f);
-                    outline.setOutlineColor(ACTIVE_COLOR);
-                    renderTarget->draw(outline);
-                }
+                    editorNodes[i].DrawRunningOutline(*renderTarget);
+                editorNodes[i].Render(*this, transform, highlightIn, highlightOut, hovered);
             }
+
+            // Wires go over the nodes and their pins.
+            DrawConnections(inputState.mousePosition, live);
 
             // The node being placed is drawn above the others.
             if (placingPreview)

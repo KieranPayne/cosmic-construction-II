@@ -29,9 +29,13 @@ namespace cc::flowchart_editor_detail
         inline constexpr float SUB_SLOT_GAP = 8.f; // Horizontal gap between inline sub-slots (e.g. x and y)
         inline constexpr float LABEL_GAP = 6.f;    // Horizontal gap between "Label:" and the input box
 
-        inline constexpr float PIN_RADIUS = 5.5f;
+        // Outlines are drawn inwards, so they don't change a node's bounds.
+        inline constexpr float NODE_OUTLINE_THICKNESS = 2.f; // also the outer edge of a pin
+        inline constexpr float NODE_OUTLINE_SHADE = 0.7f;    // fraction of the node colour's brightness
+        inline constexpr float PIN_SIZE = 14.f;              // full width of the square pin
+        inline constexpr float PIN_RING_THICKNESS = 2.f;     // node-coloured band inside the outline
+        inline constexpr float RUNNING_OUTLINE_THICKNESS = 3.f;
         inline constexpr float PIN_HIT_RADIUS = 10.f;
-        inline constexpr float PIN_OUTLINE_THICKNESS = 1.5f;
         inline constexpr float PIN_PORT_CLEARANCE = 14.f;
         inline constexpr float NODE_OBSTACLE_PADDING = 12.f; // > GRID_SIZE * 0.5f so no grid step can cross a padded node
 
@@ -42,7 +46,6 @@ namespace cc::flowchart_editor_detail
         inline constexpr sf::Color CONNECTION_COLOR(220, 226, 238);
         inline constexpr sf::Color PREVIEW_CONNECTION_COLOR(255, 222, 110);
         inline constexpr sf::Color USER_BEND_COLOR(255, 200, 70);
-        inline constexpr sf::Color PIN_FILL_COLOR(235, 240, 248);
         inline constexpr sf::Color PIN_HIGHLIGHT_COLOR(255, 222, 95);
         inline constexpr sf::Color PIN_OUTLINE_COLOR(32, 36, 44);
 

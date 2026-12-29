@@ -116,10 +116,36 @@ namespace cc
 
         placingNode->position = SnapToGrid(ScreenToWorld(sf::Vector2i(inputState.mousePosition)));
 
+        if (placingPreview && renderTarget)
+        {
+            const sf::View originalView = renderTarget->getView();
+            camera.SetView(renderTarget);
+            const ScreenTransform transform = ComputeScreenTransform();
+            if (IsValidZoom(transform.zoom))
+                placingPreview->UpdateLayout(*this, transform);
+            renderTarget->setView(originalView);
+        }
+
         if (!inputState.mouseIsBlocked && inputState.Pressed(sf::Mouse::Button::Left))
-            FinishPlacement();
+        {
+            const bool hasBounds = placingPreview &&
+                                   placingPreview->bounds.size.x > 0.f &&
+                                   placingPreview->bounds.size.y > 0.f;
+
+            const sf::Vector2f boundsOffset = hasBounds
+                                                  ? (placingPreview->bounds.position - placingNode->position)
+                                                  : sf::Vector2f{0.f, 0.f};
+            const sf::Vector2f nodeSize = hasBounds
+                                              ? placingPreview->bounds.size
+                                              : sf::Vector2f{GRID_SIZE, GRID_SIZE};
+
+            if (!ViolatesNodeSpacing(nullptr, placingNode->position, boundsOffset, nodeSize))
+                FinishPlacement();
+        }
         else
+        {
             camera.Update(dt, inputState, renderTarget);
+        }
     }
 
     void FlowchartEditor::FinishPlacement()

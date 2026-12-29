@@ -1,6 +1,5 @@
 #include "FlowchartEditorInternal.hpp"
 
-#include <SFML/Graphics/CircleShape.hpp>
 #include <SFML/Graphics/VertexArray.hpp>
 #include <cstdint>
 #include <string>
@@ -218,6 +217,27 @@ namespace cc
         }
     }
 
+    void FlowchartEditor::EditorNode::DrawRunningOutline(sf::RenderTarget &target) const
+    {
+        // Green copies of the body and pins, each grown outwards. Drawing the node on top leaves the outline.
+        auto grown = [](sf::FloatRect rect)
+        {
+            const sf::Vector2f edge{RUNNING_OUTLINE_THICKNESS, RUNNING_OUTLINE_THICKNESS};
+            return MakeRectPoly({rect.position - edge, rect.size + edge * 2.f}, ACTIVE_COLOR);
+        };
+        auto pinRect = [](sf::Vector2f center)
+        {
+            const sf::Vector2f size{PIN_SIZE, PIN_SIZE};
+            return sf::FloatRect(center - size * 0.5f, size);
+        };
+
+        target.draw(FormArr({
+            grown(bounds),
+            grown(pinRect(GetInputPinPosition())),
+            grown(pinRect(GetOutputPinPosition())),
+        }));
+    }
+
     void FlowchartEditor::EditorNode::Render(const FlowchartEditor &editor,
                                              const ScreenTransform &transform,
                                              bool highlightInputPin,
@@ -244,36 +264,57 @@ namespace cc
             { return static_cast<std::uint8_t>(channel + (255 - channel) * HOVER_NODE_LIGHTEN); };
             nodeColor = {lighten(nodeColor.r), lighten(nodeColor.g), lighten(nodeColor.b), nodeColor.a};
         }
-        const sf::Color dividerColor(
-            static_cast<uint8_t>(nodeColor.r * 0.7f),
-            static_cast<uint8_t>(nodeColor.g * 0.7f),
-            static_cast<uint8_t>(nodeColor.b * 0.7f),
+        const sf::Color outlineColor(
+            static_cast<uint8_t>(nodeColor.r * NODE_OUTLINE_SHADE),
+            static_cast<uint8_t>(nodeColor.g * NODE_OUTLINE_SHADE),
+            static_cast<uint8_t>(nodeColor.b * NODE_OUTLINE_SHADE),
             nodeColor.a);
+
+        // Shrinks a rectangle by the same amount on every side.
+        auto inset = [](sf::FloatRect rect, float amount)
+        {
+            return sf::FloatRect(rect.position + sf::Vector2f{amount, amount},
+                                 rect.size - sf::Vector2f{amount, amount} * 2.f);
+        };
 
         const float dividerWidth = nodeSize.x * 0.8f;
         const float dividerHeight = 1.5f;
         const float dividerX = topLeft.x + (nodeSize.x - dividerWidth) * 0.5f;
         const float dividerY = topLeft.y + NODE_MARGIN + titleHeight + (TITLE_GAP - dividerHeight) * 0.3f;
 
-        std::vector<std::vector<sf::Vertex>> polys{MakeRectPoly({topLeft, nodeSize}, nodeColor)};
+        std::vector<std::vector<sf::Vertex>> polys{
+            MakeRectPoly(bounds, outlineColor),
+            MakeRectPoly(inset(bounds, NODE_OUTLINE_THICKNESS), nodeColor)};
         if (!paramSlots.empty())
-            polys.push_back(MakeRectPoly({{dividerX, dividerY}, {dividerWidth, dividerHeight}}, dividerColor));
+            polys.push_back(MakeRectPoly({{dividerX, dividerY}, {dividerWidth, dividerHeight}}, outlineColor));
         editor.renderTarget->draw(FormArr(polys));
 
         // Draw incoming (top) and outgoing (bottom) connection pins in world space.
-        auto drawPin = [&](sf::Vector2f pinCenter, bool highlighted)
+        // From the inside out: an outline-coloured centre, a node-coloured ring, then the node's outline
+        // on the half outside the body only. outward is -1 for the top pin and 1 for the bottom pin.
+        auto drawPin = [&](sf::Vector2f pinCenter, float outward, bool highlighted)
         {
-            sf::CircleShape pin(PIN_RADIUS, 20);
-            pin.setOrigin({PIN_RADIUS, PIN_RADIUS});
-            pin.setPosition(pinCenter);
-            pin.setFillColor(highlighted ? PIN_HIGHLIGHT_COLOR : PIN_FILL_COLOR);
-            pin.setOutlineThickness(PIN_OUTLINE_THICKNESS);
-            pin.setOutlineColor(PIN_OUTLINE_COLOR);
-            editor.renderTarget->draw(pin);
+            const sf::FloatRect outer(pinCenter - sf::Vector2f{PIN_SIZE, PIN_SIZE} * 0.5f,
+                                      {PIN_SIZE, PIN_SIZE});
+            const sf::FloatRect ring = inset(outer, NODE_OUTLINE_THICKNESS);
+            const sf::FloatRect center = inset(ring, PIN_RING_THICKNESS);
+
+            // Reaches just far enough into the node to join up with the body outline.
+            const float outlineHeight = PIN_SIZE * 0.5f + NODE_OUTLINE_THICKNESS;
+            const sf::FloatRect outline({outer.position.x,
+                                         outward < 0.f ? outer.position.y
+                                                       : pinCenter.y - NODE_OUTLINE_THICKNESS},
+                                        {PIN_SIZE, outlineHeight});
+
+            editor.renderTarget->draw(FormArr({
+                MakeRectPoly(outline, outlineColor),
+                MakeRectPoly(ring, nodeColor),
+                MakeRectPoly(center, highlighted ? PIN_HIGHLIGHT_COLOR : outlineColor),
+            }));
         };
 
-        drawPin(GetInputPinPosition(), highlightInputPin);
-        drawPin(GetOutputPinPosition(), highlightOutputPin);
+        drawPin(GetInputPinPosition(), -1.f, highlightInputPin);
+        drawPin(GetOutputPinPosition(), 1.f, highlightOutputPin);
 
         // Without parameters, the title sits in the middle of the node.
         const float titleCenterY = paramSlots.empty() ? topLeft.y + nodeSize.y * 0.5f

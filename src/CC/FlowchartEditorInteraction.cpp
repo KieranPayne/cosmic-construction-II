@@ -197,6 +197,29 @@ namespace cc
         mouseCaptured = true;
     }
 
+    bool FlowchartEditor::ViolatesNodeSpacing(const FlowchartNode *ignoreNode,
+                                              sf::Vector2f candidatePos,
+                                              sf::Vector2f boundsOffset,
+                                              sf::Vector2f nodeSize) const
+    {
+        // Leave at least 1 full grid unit of empty space between nodes.
+        const float pad = std::max(0.f, GRID_SIZE - (GRID_SIZE * 0.001f));
+
+        const sf::FloatRect paddedRect(
+            candidatePos + boundsOffset - sf::Vector2f(pad, pad),
+            nodeSize + sf::Vector2f(pad * 2.f, pad * 2.f));
+
+        for (const auto &other : editorNodes)
+        {
+            if (!other.node || other.node == ignoreNode)
+                continue;
+
+            if (paddedRect.findIntersection(other.bounds).has_value())
+                return true;
+        }
+        return false;
+    }
+
     void FlowchartEditor::UpdateNodeDrag(InputState &inputState, bool &mouseCaptured)
     {
         if (!renderTarget)
@@ -211,14 +234,55 @@ namespace cc
             }
 
             mouseCaptured = true;
+
+            const auto draggedIt = std::find_if(editorNodes.begin(), editorNodes.end(),
+                                                [this](const auto &en)
+                                                { return en.node == draggedNode; });
+
+            if (draggedIt == editorNodes.end())
+            {
+                draggedNode = nullptr;
+                return;
+            }
+
             const sf::Vector2f mouseWorldPos = ScreenToWorld(sf::Vector2i(inputState.mousePosition));
             const sf::Vector2f snappedPos = SnapToGrid(mouseWorldPos + dragOffset);
+
             if (draggedNode->position != snappedPos)
             {
-                draggedNode->position = snappedPos;
-                flowchartDirty = true;
-                routesDirty = true;
-                SyncNodeLayouts();
+                const sf::Vector2f boundsOffset = draggedIt->bounds.position - draggedNode->position;
+                const sf::Vector2f nodeSize = draggedIt->bounds.size;
+
+                auto violates = [&](sf::Vector2f pos)
+                {
+                    return ViolatesNodeSpacing(draggedNode, pos, boundsOffset, nodeSize);
+                };
+
+                sf::Vector2f resolvedPos = draggedNode->position;
+
+                // Allow dragging free if nodes already violate spacing (e.g. expanded dynamically)
+                if (violates(draggedNode->position) || !violates(snappedPos))
+                {
+                    resolvedPos = snappedPos;
+                }
+                else if (snappedPos.x != draggedNode->position.x &&
+                         !violates({snappedPos.x, draggedNode->position.y}))
+                {
+                    resolvedPos = {snappedPos.x, draggedNode->position.y};
+                }
+                else if (snappedPos.y != draggedNode->position.y &&
+                         !violates({draggedNode->position.x, snappedPos.y}))
+                {
+                    resolvedPos = {draggedNode->position.x, snappedPos.y};
+                }
+
+                if (draggedNode->position != resolvedPos)
+                {
+                    draggedNode->position = resolvedPos;
+                    flowchartDirty = true;
+                    routesDirty = true;
+                    SyncNodeLayouts();
+                }
             }
             return;
         }
@@ -232,7 +296,6 @@ namespace cc
             if (!it->node || !it->bounds.contains(mouseWorldPos))
                 continue;
 
-            // Only drag when clicking the node body itself, not a pin or parameter input box.
             if (it->IsInputPinHit(mouseWorldPos, PIN_HIT_RADIUS) ||
                 it->IsOutputPinHit(mouseWorldPos, PIN_HIT_RADIUS) ||
                 it->FindSlotAt(mouseWorldPos) != nullptr)

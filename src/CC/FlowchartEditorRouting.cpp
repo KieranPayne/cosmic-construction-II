@@ -171,7 +171,18 @@ namespace cc
             }
 
             if (!found)
-                return {};
+            {
+                if (startCell.x == goalCell.x || startCell.y == goalCell.y)
+                    return {};
+
+                const int midY = (startCell.y + goalCell.y) / 2;
+                std::vector<sf::Vector2f> fallback;
+                if (midY != startCell.y)
+                    fallback.push_back(GridCellToWorld({startCell.x, midY}));
+                if (midY != goalCell.y)
+                    fallback.push_back(GridCellToWorld({goalCell.x, midY}));
+                return fallback;
+            }
 
             std::vector<sf::Vector2i> reversedCells;
             GridState trace = goalState;
