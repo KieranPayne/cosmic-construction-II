@@ -4,6 +4,7 @@
 #include <SFML/Graphics/VertexArray.hpp>
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace cc
 {
@@ -149,35 +150,51 @@ namespace cc
         const FlowchartTarget &highlighted = HighlightedTarget();
         const int hovered = highlighted.kind == FlowchartTarget::Kind::Connection ? highlighted.connectionIndex : -1;
 
-        auto drawConnection = [&](std::size_t i, bool isHovered)
+        auto isDrawable = [&](std::size_t i)
         {
-            const FlowchartConnection *connection = workingFlowchart.connections[i].get();
-            if (!connection || connection->outputIndex < 0 || connection->inputIndex < 0)
-                return;
+            const FlowchartConnection *c = workingFlowchart.connections[i].get();
+            return c && c->outputIndex >= 0 && c->inputIndex >= 0 &&
+                   static_cast<std::size_t>(c->outputIndex) < nodeCount &&
+                   static_cast<std::size_t>(c->inputIndex) < nodeCount;
+        };
+        auto isActive = [&](std::size_t i)
+        { return live && live->IsConnectionActive(workingFlowchart.connections[i]->id); };
 
-            const auto fromIdx = static_cast<std::size_t>(connection->outputIndex);
-            const auto toIdx = static_cast<std::size_t>(connection->inputIndex);
-            if (fromIdx >= nodeCount || toIdx >= nodeCount || !editorNodes[fromIdx].node || !editorNodes[toIdx].node)
-                return;
-
-            const sf::Vector2f start = editorNodes[fromIdx].GetOutputPinPosition();
-            const sf::Vector2f end = editorNodes[toIdx].GetInputPinPosition();
-            const sf::Color color = live && live->IsConnectionActive(connection->id) ? ACTIVE_COLOR : CONNECTION_COLOR;
-
-            if (isHovered)
-                drawFull(start, routedConnections[i], end, HOVER_WIRE_GLOW, HOVER_GLOW_THICKNESS, false);
-            drawFull(start, routedConnections[i], end, color,
-                     isHovered ? HOVER_CONNECTION_THICKNESS : CONNECTION_THICKNESS);
+        auto draw = [&](std::size_t i, sf::Color color, float thickness, bool drawBendHandles)
+        {
+            const FlowchartConnection &c = *workingFlowchart.connections[i];
+            drawFull(editorNodes[c.outputIndex].GetOutputPinPosition(),
+                     routedConnections[i],
+                     editorNodes[c.inputIndex].GetInputPinPosition(),
+                     color, thickness, drawBendHandles);
         };
 
+        // Wires that share a source or destination are drawn as one group, so borders don't cut their junctions.
+        std::vector<std::size_t> order;
         for (std::size_t i = 0; i < count; ++i)
         {
-            if (static_cast<int>(i) != hovered)
-                drawConnection(i, false);
+            if (isDrawable(i) && static_cast<int>(i) != hovered)
+                order.push_back(i);
         }
-        // Drawn after the others so it can be traced where wires cross.
-        if (hovered >= 0 && static_cast<std::size_t>(hovered) < count)
-            drawConnection(static_cast<std::size_t>(hovered), true);
+
+        // Active wires go on top.
+        std::stable_partition(order.begin(), order.end(),
+                              [&](std::size_t i)
+                              { return !isActive(i); });
+
+        // Border then fill, one wire at a time, so each cuts across those beneath it.
+        for (std::size_t i : order)
+        {
+            draw(i, CONNECTION_BORDER_COLOR, CONNECTION_THICKNESS + CONNECTION_BORDER * 2.f, false);
+            draw(i, isActive(i) ? ACTIVE_COLOR : CONNECTION_COLOR, CONNECTION_THICKNESS, true);
+        }
+
+        // The hovered wire is drawn last so it can be traced where wires cross.
+        if (hovered >= 0 && static_cast<std::size_t>(hovered) < count && isDrawable(hovered))
+        {
+            draw(hovered, HOVER_WIRE_GLOW, HOVER_GLOW_THICKNESS, false);
+            draw(hovered, isActive(hovered) ? ACTIVE_COLOR : CONNECTION_COLOR, HOVER_CONNECTION_THICKNESS, true);
+        }
         DrawHoveredBend();
 
         if (pendingConnection && pendingConnection->outputNodeIndex >= 0 &&

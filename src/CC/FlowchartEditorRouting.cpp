@@ -235,6 +235,7 @@ namespace cc
                 true);
         }
 
+        SeparateOverlappingRoutes();
         routesDirty = false;
     }
 

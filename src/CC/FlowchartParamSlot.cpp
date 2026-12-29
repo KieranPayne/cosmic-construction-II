@@ -15,14 +15,7 @@ namespace cc
         Dropdown CreateDirectionDropdown()
         {
             Dropdown dropdown(defaultFont);
-            dropdown.SetHeight(SLOT_SIZE.y);
-            dropdown.SetCharacterSize(PARAM_FONT_SIZE);
-            dropdown.SetBackgroundColor(sf::Color::White);
-            dropdown.SetListColor(sf::Color::White);
-            dropdown.SetTextColor(sf::Color::Black);
-            dropdown.SetPlaceholderColor(sf::Color(110, 110, 110));
-            dropdown.SetHighlightColor(sf::Color(210, 228, 255));
-            dropdown.SetBorderColor(sf::Color(90, 90, 95));
+            ApplyDropdownStyle(dropdown);
 
             for (const DirectionOption &option : DIRECTION_OPTIONS)
                 dropdown.AddItem(option.label, option.value);

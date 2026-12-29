@@ -286,7 +286,7 @@ namespace cc
         ScreenSpaceScope screenScope(*editor.renderTarget);
 
         sf::Text titleText(defaultFont, titleStr, scaledTitleCharSize);
-        titleText.setFillColor(sf::Color::Black);
+        titleText.setFillColor(NODE_TEXT_COLOR);
         const sf::FloatRect tb = titleText.getLocalBounds();
         titleText.setPosition({titleScreenCenter.x - (tb.position.x + tb.size.x * 0.5f),
                                titleScreenCenter.y - (tb.position.y + tb.size.y * 0.5f)});

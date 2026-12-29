@@ -122,7 +122,6 @@ namespace cc
                 pendingConnection.reset();
                 return;
             }
-
             const sf::Vector2f startPin = editorNodes[sourceIdx].GetOutputPinPosition();
             if (!editorNodes[sourceIdx].IsOutputPinHit(mouseWorldPos, PIN_HIT_RADIUS))
                 pendingConnection->draggedAwayFromPin = true;

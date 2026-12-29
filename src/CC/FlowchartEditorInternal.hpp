@@ -124,4 +124,56 @@ namespace cc::flowchart_editor_detail
         inline constexpr float HOVER_GLOW_THICKNESS = 12.f;
         inline constexpr float HOVER_BEND_RADIUS = USER_BEND_RADIUS * 1.6f;
         inline constexpr float HOVER_NODE_LIGHTEN = 0.12f;
+
+        // Wire borders and lanes
+        inline constexpr float CONNECTION_BORDER = 2.f; // on each side of a wire
+        inline constexpr sf::Color CONNECTION_BORDER_COLOR(20, 22, 28); // best matched to the background
+        inline constexpr float LANE_SPACING = CONNECTION_THICKNESS + CONNECTION_BORDER * 2.f;
+
+        // -------------------------------------------------------------------------
+        // Theme: shared by the parameter widgets and the context menu
+        // -------------------------------------------------------------------------
+        inline constexpr sf::Color UI_BACKGROUND_COLOR(255, 255, 255);
+        inline constexpr sf::Color UI_TEXT_COLOR(0, 0, 0);
+        inline constexpr sf::Color UI_PLACEHOLDER_COLOR(110, 110, 110);
+        inline constexpr sf::Color UI_HIGHLIGHT_COLOR(210, 228, 255);
+        inline constexpr sf::Color UI_BORDER_COLOR(90, 90, 95);
+
+        inline constexpr float MENU_WIDTH = 180.f;
+        inline constexpr float MENU_ROW_HEIGHT = 26.f;
+        inline constexpr unsigned int MENU_FONT_SIZE = 15;
+
+        inline constexpr sf::Color NODE_TEXT_COLOR(0, 0, 0); // node titles and parameter labels
+
+        inline constexpr sf::Color PILL_FILL_COLOR(255, 140, 26); // bound variable
+        inline constexpr sf::Color PILL_OUTLINE_COLOR(160, 75, 0);
+        inline constexpr sf::Color PILL_TEXT_COLOR(255, 255, 255);
+        inline constexpr float PILL_OUTLINE_THICKNESS = 1.5f;
+        inline constexpr float PILL_PADDING = 6.f;
+
+        inline constexpr sf::Color DROP_RING_COLOR(255, 230, 80);
+        inline constexpr float DROP_RING_THICKNESS = 2.f;
+
+        inline void ApplyDropdownStyle(Dropdown &dropdown)
+        {
+            dropdown.SetHeight(SLOT_SIZE.y);
+            dropdown.SetCharacterSize(PARAM_FONT_SIZE);
+            dropdown.SetBackgroundColor(UI_BACKGROUND_COLOR);
+            dropdown.SetListColor(UI_BACKGROUND_COLOR);
+            dropdown.SetTextColor(UI_TEXT_COLOR);
+            dropdown.SetPlaceholderColor(UI_PLACEHOLDER_COLOR);
+            dropdown.SetHighlightColor(UI_HIGHLIGHT_COLOR);
+            dropdown.SetBorderColor(UI_BORDER_COLOR);
+        }
+
+        inline void ApplyMenuStyle(ContextMenu &menu)
+        {
+            menu.SetWidth(MENU_WIDTH);
+            menu.SetHeight(MENU_ROW_HEIGHT);
+            menu.SetCharacterSize(MENU_FONT_SIZE);
+            menu.SetListColor(UI_BACKGROUND_COLOR);
+            menu.SetTextColor(UI_TEXT_COLOR);
+            menu.SetHighlightColor(UI_HIGHLIGHT_COLOR);
+            menu.SetBorderColor(UI_BORDER_COLOR);
+        }
 }

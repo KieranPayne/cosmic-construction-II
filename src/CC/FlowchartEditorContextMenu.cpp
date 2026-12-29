@@ -41,6 +41,7 @@ namespace cc
     {
         contextMenu.Clear();
         menuTarget = target;
+        ApplyMenuStyle(contextMenu);
         for (const ContextAction &action : GetContextActions())
         {
             if (action.appliesTo != target.kind)

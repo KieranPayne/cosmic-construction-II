@@ -260,6 +260,7 @@ namespace cc
         sf::Vector2f ScreenToWorld(sf::Vector2i screenPos);
         void SyncNodeLayouts();
         void EnsureRoutesUpdated();
+        void SeparateOverlappingRoutes();
 
         int FindNodeIndexAt(sf::Vector2f worldPos) const;
         int FindInputPinNodeAt(sf::Vector2f worldPos) const;

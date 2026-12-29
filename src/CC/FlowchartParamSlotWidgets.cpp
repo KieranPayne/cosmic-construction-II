@@ -25,7 +25,7 @@ namespace cc
         {
             const std::string &pillLabel = binding.displayLabel.empty() ? std::string("var") : binding.displayLabel;
             const float textW = MeasureTextWidth(pillLabel, PARAM_FONT_SIZE);
-            float contentW = std::max(SLOT_SIZE.x, textW + 12.f);
+            float contentW = std::max(SLOT_SIZE.x, textW + PILL_PADDING * 2.f);
             float contentH = SLOT_SIZE.y;
 
             for (std::size_t i = 0; i < binding.argumentSlots.size(); ++i)
@@ -106,7 +106,7 @@ namespace cc
         if (HasBoundValue())
         {
             const std::string &pillLabel = binding.displayLabel.empty() ? std::string("var") : binding.displayLabel;
-            float cursorX = topLeft.x + MeasureTextWidth(pillLabel, PARAM_FONT_SIZE) + 12.f;
+            float cursorX = topLeft.x + MeasureTextWidth(pillLabel, PARAM_FONT_SIZE) + PILL_PADDING * 2.f;
 
             for (ParamSlot &arg : binding.argumentSlots)
             {
@@ -322,7 +322,7 @@ namespace cc
         if (!label.empty())
         {
             sf::Text labelText(defaultFont, label + ":", scaledCharSize);
-            labelText.setFillColor(sf::Color::Black);
+            labelText.setFillColor(NODE_TEXT_COLOR);
             const sf::FloatRect lb = labelText.getLocalBounds();
             labelText.setPosition({labelScreenPos_.x - lb.position.x,
                                    labelScreenPos_.y - (lb.position.y + lb.size.y * 0.5f)});
@@ -337,16 +337,16 @@ namespace cc
 
             sf::RectangleShape pill(pixelSize);
             pill.setPosition(screenPos_);
-            pill.setFillColor(sf::Color(255, 140, 26));
-            pill.setOutlineThickness(-1.5f);
-            pill.setOutlineColor(sf::Color(160, 75, 0));
+            pill.setFillColor(PILL_FILL_COLOR);
+            pill.setOutlineThickness(-PILL_OUTLINE_THICKNESS);
+            pill.setOutlineColor(PILL_OUTLINE_COLOR);
             target.draw(pill);
 
             const std::string &pillLabel = binding.displayLabel.empty() ? std::string("var") : binding.displayLabel;
             sf::Text text(defaultFont, pillLabel, scaledCharSize);
-            text.setFillColor(sf::Color::White);
+            text.setFillColor(PILL_TEXT_COLOR);
             const sf::FloatRect tb = text.getLocalBounds();
-            text.setPosition({screenPos_.x + 6.f - tb.position.x,
+            text.setPosition({screenPos_.x + PILL_PADDING - tb.position.x,
                               screenPos_.y + (pixelSize.y - (tb.position.y + tb.size.y)) * 0.5f});
             target.draw(text);
 
@@ -379,8 +379,8 @@ namespace cc
             sf::RectangleShape ring(screenSize_);
             ring.setPosition(screenPos_);
             ring.setFillColor(sf::Color::Transparent);
-            ring.setOutlineThickness(2.f);
-            ring.setOutlineColor(sf::Color(255, 230, 80));
+            ring.setOutlineThickness(DROP_RING_THICKNESS);
+            ring.setOutlineColor(DROP_RING_COLOR);
             target.draw(ring);
         }
     }
