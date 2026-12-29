@@ -38,11 +38,6 @@ namespace cc
 
     void FlowchartEditor::Hide()
     {
-        if (flowchartDirty && findHuman)
-        {
-            if (Human *human = findHuman(targetHumanId))
-                human->flowchart.LoadStructure(workingFlowchart);
-        }
         targetHumanId = 0;
         targetHumanId = 0;
         flowchartDirty = false;

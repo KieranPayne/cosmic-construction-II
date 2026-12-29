@@ -16,6 +16,7 @@ namespace cc
         bool IsNodeRunning(int id) const;
         bool IsConnectionActive(int id) const;
         Flowchart();
+        void ApplyEdit(Flowchart &edited);
         void LoadStructure(Flowchart &source);
         void AddNode(FlowchartNode *node);
         void AddConnection(FlowchartConnection *connection);

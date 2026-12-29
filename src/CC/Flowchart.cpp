@@ -100,6 +100,87 @@ namespace cc
                            [&](int i)
                            { return connections[i]->id == id; });
     }
+    namespace
+    {
+        // True if two nodes differ only in position or finished state
+        bool SameSettings(FlowchartNode &live, FlowchartNode &edited)
+        {
+            const auto position = edited.position;
+            const bool finished = edited.finished;
+            edited.position = live.position;
+            edited.finished = live.finished;
+
+            Serializer a(Serializer::Mode::WRITE, Serializer::Format::BINARY);
+            Serializer b(Serializer::Mode::WRITE, Serializer::Format::BINARY);
+            live.Serialize(a);
+            edited.Serialize(b);
+
+            edited.position = position;
+            edited.finished = finished;
+            return a.binary() == b.binary();
+        }
+    }
+
+    void Flowchart::ApplyEdit(Flowchart &edited)
+    {
+        // Work on a copy so the incoming change isn't modified
+        Flowchart copy;
+        Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
+        edited.Serialize(writer);
+        Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
+        copy.Serialize(reader);
+
+        // Remember where execution is, by ID
+        std::vector<int> runningIds;
+        for (int i : nodesRunning)
+            runningIds.push_back(nodes[i]->id);
+
+        std::vector<std::pair<int, int>> signals; // connection ID, ticks left
+        for (std::size_t i = 0; i < activeConnections.size(); ++i)
+            signals.push_back({connections[activeConnections[i]]->id, activeTicksLeft[i]});
+
+        // Keep unchanged node objects, along with their internal progress
+        for (auto &incoming : copy.nodes)
+        {
+            for (auto &old : nodes)
+            {
+                if (old && old->id == incoming->id && SameSettings(*old, *incoming))
+                {
+                    old->position = incoming->position;
+                    incoming = std::move(old);
+                    break;
+                }
+            }
+        }
+
+        nodes = std::move(copy.nodes);
+        connections = std::move(copy.connections);
+        nextId = std::max(nextId, copy.nextId);
+
+        // Restore execution; deleted nodes and connections drop out
+        nodesRunning.clear();
+        for (int id : runningIds)
+            for (int i = 0; i < static_cast<int>(nodes.size()); ++i)
+                if (nodes[i]->id == id)
+                {
+                    nodes[i]->finished = false;
+                    nodesRunning.push_back(i);
+                }
+
+        activeConnections.clear();
+        activeTicksLeft.clear();
+        for (const auto &[id, ticks] : signals)
+            for (int i = 0; i < static_cast<int>(connections.size()); ++i)
+                if (connections[i]->id == id)
+                {
+                    activeConnections.push_back(i);
+                    activeTicksLeft.push_back(ticks);
+                }
+
+        // Restart only if the edit removed everything that was in progress
+        if (!finishedTicking && nodesRunning.empty() && activeConnections.empty())
+            StartTickingFlowchart();
+    }
     void Flowchart::LoadStructure(Flowchart &source)
     {
         const std::vector<int> running = nodesRunning;
