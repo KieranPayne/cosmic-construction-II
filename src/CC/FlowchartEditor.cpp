@@ -39,14 +39,9 @@ namespace cc
     void FlowchartEditor::Hide()
     {
         targetHumanId = 0;
-        targetHumanId = 0;
         flowchartDirty = false;
         routesDirty = false;
-        draggedNode = nullptr;
-        dragOffset = {0.f, 0.f};
-        pendingConnection.reset();
-        hoveredInputNodeIndex.reset();
-        hoveredOutputNodeIndex.reset();
+        ResetInteraction();
     }
 
     void FlowchartEditor::OpenForHuman(Human *human)
@@ -57,11 +52,7 @@ namespace cc
         targetHumanId = human->id;
         flowchartDirty = false;
         routesDirty = true;
-        draggedNode = nullptr;
-        dragOffset = {0.f, 0.f};
-        pendingConnection.reset();
-        hoveredInputNodeIndex.reset();
-        hoveredOutputNodeIndex.reset();
+        ResetInteraction();
         human->flowchart.EnsureIds();
         Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
         human->flowchart.Serialize(writer);
@@ -95,6 +86,32 @@ namespace cc
         bool keyboardCaptured = false;
         bool mouseCaptured = false;
         ScopedMouseBlock mouseGuard(inputState);
+
+        // An open menu gets input first, so clicks on it don't reach anything underneath.
+        if (contextMenu.IsOpen())
+        {
+            if (inputState.Pressed(sf::Keyboard::Key::Escape))
+            {
+                contextMenu.Close();
+                return true;
+            }
+
+            const ContextMenu::Capture menuCapture = contextMenu.Update(inputState);
+            if (menuCapture.mouse)
+            {
+                hoveredInputNodeIndex.reset();
+                hoveredOutputNodeIndex.reset();
+                return true;
+            }
+            keyboardCaptured = menuCapture.keyboard;
+        }
+
+        // Placing a node takes over all input until it is placed or cancelled.
+        if (placingNode && renderTarget)
+        {
+            UpdatePlacement(dt, inputState);
+            return true;
+        }
 
         if (draggedNode || pendingConnection)
             mouseGuard.Block();
@@ -137,6 +154,19 @@ namespace cc
             flowchartDirty = true;
             routesDirty = true;
             SyncNodeLayouts();
+        }
+
+        // Right-click a node, connection or bend for its options.
+        if (renderTarget && !draggedNode && !pendingConnection && !mouseCaptured &&
+            !inputState.mouseIsBlocked && inputState.Pressed(sf::Mouse::Button::Right))
+        {
+            const sf::Vector2f worldPos = ScreenToWorld(sf::Vector2i(inputState.mousePosition));
+            const FlowchartTarget target = FindTargetAt(worldPos);
+            if (target.kind != FlowchartTarget::Kind::None)
+            {
+                OpenContextMenu(target, inputState.mousePosition);
+                return true;
+            }
         }
 
         // 4. Create connections by clicking an outgoing pin and wiring to another node (with optional mid-drag bends).

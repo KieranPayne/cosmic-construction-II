@@ -1,7 +1,6 @@
 #include "FlowchartEditorInternal.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <utility>
@@ -10,21 +9,6 @@
 namespace cc
 {
     using namespace flowchart_editor_detail;
-
-    namespace
-    {
-        float DistancePointToSegment(sf::Vector2f point, sf::Vector2f a, sf::Vector2f b)
-        {
-            const sf::Vector2f ab = b - a;
-            const float lenSq = ab.x * ab.x + ab.y * ab.y;
-            if (lenSq <= 0.0001f)
-                return std::sqrt(DistanceSquared(point, a));
-
-            const float t = std::clamp(((point.x - a.x) * ab.x + (point.y - a.y) * ab.y) / lenSq, 0.f, 1.f);
-            const sf::Vector2f projection = a + ab * t;
-            return std::sqrt(DistanceSquared(point, projection));
-        }
-    }
 
     // -------------------------------------------------------------------------
     // Hit Testing & Hover
@@ -279,60 +263,13 @@ namespace cc
             return;
         }
 
-        EnsureRoutesUpdated();
-
-        float bestDistance = CONNECTION_HIT_DISTANCE;
-        int bestConnectionIndex = -1;
-        std::size_t bestUserSegmentIndex = 0;
-
-        const std::size_t count = std::min(workingFlowchart.connections.size(), routedConnections.size());
-        const std::size_t nodeCount = editorNodes.size();
-
-        for (std::size_t i = 0; i < count; ++i)
-        {
-            const FlowchartConnection *connection = workingFlowchart.connections[i].get();
-            if (!connection || connection->outputIndex < 0 || connection->inputIndex < 0)
-                continue;
-
-            const auto fromIdx = static_cast<std::size_t>(connection->outputIndex);
-            const auto toIdx = static_cast<std::size_t>(connection->inputIndex);
-            if (fromIdx >= nodeCount || toIdx >= nodeCount || !editorNodes[fromIdx].node || !editorNodes[toIdx].node)
-                continue;
-
-            const RoutedConnection &routed = routedConnections[i];
-            sf::Vector2f prevPoint = editorNodes[fromIdx].GetOutputPinPosition();
-
-            for (const Waypoint &wp : routed.waypoints)
-            {
-                const float dist = DistancePointToSegment(mouseWorldPos, prevPoint, wp.position);
-                if (dist < bestDistance)
-                {
-                    bestDistance = dist;
-                    bestConnectionIndex = static_cast<int>(i);
-                    // A segment ending at a user bend belongs before that bend
-                    bestUserSegmentIndex = (wp.kind == BendKind::User && wp.userSegmentIndex > 0)
-                                            ? wp.userSegmentIndex - 1
-                                            : wp.userSegmentIndex;
-                }
-                prevPoint = wp.position;
-            }
-
-            const float lastDist = DistancePointToSegment(
-                mouseWorldPos, prevPoint, editorNodes[toIdx].GetInputPinPosition());
-            if (lastDist < bestDistance)
-            {
-                bestDistance = lastDist;
-                bestConnectionIndex = static_cast<int>(i);
-                bestUserSegmentIndex = connection->bendPoints.size();
-            }
-        }
-
-        if (bestConnectionIndex < 0)
+        const std::optional<ConnectionHit> hit = FindConnectionAt(mouseWorldPos);
+        if (!hit)
             return;
 
-        FlowchartConnection *hitConnection = workingFlowchart.connections[bestConnectionIndex].get();
+        FlowchartConnection *hitConnection = workingFlowchart.connections[hit->connectionIndex].get();
         const sf::Vector2f snappedBend = SnapToGrid(mouseWorldPos);
-        const std::size_t insertIdx = std::min(bestUserSegmentIndex, hitConnection->bendPoints.size());
+        const std::size_t insertIdx = std::min(hit->userSegmentIndex, hitConnection->bendPoints.size());
 
         const bool duplicatesPrev = insertIdx > 0 &&
                                     DistanceSquared(hitConnection->bendPoints[insertIdx - 1], snappedBend) < 0.01f;

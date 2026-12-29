@@ -183,6 +183,13 @@ namespace cc
                 }
             }
 
+            // The node being placed is drawn above the others.
+            if (placingPreview)
+            {
+                placingPreview->UpdateLayout(*this, transform);
+                placingPreview->Render(*this, transform);
+            }
+
             // Overlay pass: render open dropdown menus on top of all nodes and slots.
             ScreenSpaceScope screenScope(*renderTarget);
             for (const auto &editorNode : editorNodes)
@@ -190,6 +197,8 @@ namespace cc
                 for (const auto &slot : editorNode.paramSlots)
                     slot.DrawOverlay(*renderTarget);
             }
+
+            contextMenu.Draw(*renderTarget); // last, so it sits on top
         }
         renderTarget->setView(originalView);
     }

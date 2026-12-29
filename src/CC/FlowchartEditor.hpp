@@ -20,6 +20,8 @@
 #include "../DefaultFont.hpp"
 #include "Checkbox.hpp"
 #include "Dropdown.hpp"
+#include "ContextMenu.hpp"
+#include "FlowchartTarget.hpp"
 
 namespace cc
 {
@@ -180,6 +182,25 @@ namespace cc
         };
 
         static void RegisterNodeDefinition(NodeEditorDefinition definition);
+
+        // One entry in the right-click menu.
+        struct ContextAction
+        {
+            FlowchartTarget::Kind appliesTo = FlowchartTarget::Kind::None;
+            std::string label;
+            std::function<void(FlowchartEditor &, const FlowchartTarget &)> run;
+        };
+
+        static void RegisterContextAction(ContextAction action);
+
+        // Editing operations, usable from context actions.
+        void DeleteNode(int nodeIndex);
+        void DeleteConnection(int connectionIndex);
+        void DeleteBend(int connectionIndex, int bendIndex);
+        void BeginNodeDuplicate(int nodeIndex, sf::Vector2f worldPos);
+        // The node follows the mouse until left-clicked (right-click or Escape cancels).
+        void BeginPlacement(std::unique_ptr<FlowchartNode> node);
+
         std::function<Human *(uint64_t)> findHuman;
 
     private:
@@ -190,6 +211,25 @@ namespace cc
             RoutedConnection routed;
             bool draggedAwayFromPin = false;
         };
+
+        struct ConnectionHit
+        {
+            int connectionIndex = -1;
+            std::size_t userSegmentIndex = 0; // where a new bend would be inserted
+        };
+
+        ContextMenu contextMenu{defaultFont};
+        std::unique_ptr<FlowchartNode> placingNode;
+        std::optional<EditorNode> placingPreview;
+
+        static std::vector<ContextAction> &GetContextActions();
+        void OpenContextMenu(const FlowchartTarget &target, sf::Vector2f screenPos);
+        FlowchartTarget FindTargetAt(sf::Vector2f worldPos);
+        std::optional<ConnectionHit> FindConnectionAt(sf::Vector2f worldPos);
+        void UpdatePlacement(double dt, InputState &inputState);
+        void FinishPlacement();
+        void ResetInteraction();
+        void MarkEdited();
 
         bool flowchartDirty = false;
         bool routesDirty = false;
