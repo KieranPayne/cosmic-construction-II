@@ -70,6 +70,7 @@ namespace cc
             start.id = "start";
             start.paletteLabel = "Start";
             start.color = sf::Color(56, 168, 86);
+            start.hasInput = false;
             start.matches = [](const FlowchartNode &node)
             { return node.type == FlowchartNodeType::START; };
             start.getDisplayName = [](const FlowchartNode &)

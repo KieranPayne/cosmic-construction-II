@@ -145,7 +145,7 @@ namespace cc
             const FlowchartConnection &connection = *workingFlowchart.connections[i];
             Path path{i, connection.outputIndex, connection.inputIndex, {}, {}};
 
-            path.points.push_back(editorNodes[path.source].GetOutputPinPosition());
+            path.points.push_back(editorNodes[path.source].GetOutputPinPosition(connection.outputPort));
             path.isUserBend.push_back(false);
             for (const Waypoint &waypoint : waypoints)
             {

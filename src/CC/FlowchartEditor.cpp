@@ -72,6 +72,20 @@ namespace cc
             editorNodes.push_back(std::move(editorNode));
         }
 
+        // Drop connections to pins that the node types don't have.
+        std::erase_if(workingFlowchart.connections, [this](const auto &connection)
+                      {
+                          const int count = static_cast<int>(workingFlowchart.nodes.size());
+                          if (!connection || connection->outputIndex < 0 || connection->outputIndex >= count ||
+                              connection->inputIndex < 0 || connection->inputIndex >= count)
+                              return false;
+
+                          const auto *source = FindNodeDefinition(*workingFlowchart.nodes[connection->outputIndex]);
+                          const auto *target = FindNodeDefinition(*workingFlowchart.nodes[connection->inputIndex]);
+                          const int outputCount = source ? static_cast<int>(source->outputs.size()) : 1;
+                          return (target && !target->hasInput) ||
+                                 connection->outputPort < 0 || connection->outputPort >= outputCount; });
+
         SyncNodeLayouts();
     }
 
@@ -100,7 +114,7 @@ namespace cc
             if (menuCapture.mouse)
             {
                 hoveredInputNodeIndex.reset();
-                hoveredOutputNodeIndex.reset();
+                hoveredOutputPin.reset();
                 return true;
             }
             keyboardCaptured = menuCapture.keyboard;

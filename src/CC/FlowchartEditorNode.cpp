@@ -88,19 +88,26 @@ namespace cc
         return {bounds.position.x + bounds.size.x * 0.5f, bounds.position.y};
     }
 
-    sf::Vector2f FlowchartEditor::EditorNode::GetOutputPinPosition() const
+    sf::Vector2f FlowchartEditor::EditorNode::GetOutputPinPosition(int port) const
     {
-        return {bounds.position.x + bounds.size.x * 0.5f, bounds.position.y + bounds.size.y};
+        // Spread evenly about the middle of the bottom edge.
+        const float offset = (port - (GetOutputCount() - 1) * 0.5f) * outputSpacing;
+        return {bounds.position.x + bounds.size.x * 0.5f + offset, bounds.position.y + bounds.size.y};
     }
 
     bool FlowchartEditor::EditorNode::IsInputPinHit(sf::Vector2f worldPos, float radius) const
     {
-        return DistanceSquared(worldPos, GetInputPinPosition()) <= radius * radius;
+        return hasInput && DistanceSquared(worldPos, GetInputPinPosition()) <= radius * radius;
     }
 
-    bool FlowchartEditor::EditorNode::IsOutputPinHit(sf::Vector2f worldPos, float radius) const
+    int FlowchartEditor::EditorNode::FindOutputPinAt(sf::Vector2f worldPos, float radius) const
     {
-        return DistanceSquared(worldPos, GetOutputPinPosition()) <= radius * radius;
+        for (int port = 0; port < GetOutputCount(); ++port)
+        {
+            if (DistanceSquared(worldPos, GetOutputPinPosition(port)) <= radius * radius)
+                return port;
+        }
+        return -1;
     }
 
     FlowchartEditor::ParamSlot *FlowchartEditor::EditorNode::FindSlotAt(sf::Vector2f worldPos,
@@ -182,6 +189,28 @@ namespace cc
         std::vector<float> labelWidths(slotCount, 0.f);
 
         float maxContentWidth = std::max(SLOT_SIZE.x, titleWidth);
+
+        hasInput = definition ? definition->hasInput : true;
+        outputLabels = definition ? definition->outputs : std::vector<std::string>{std::string{}};
+
+        float widestLabel = 0.f;
+        bool anyLabel = false;
+        for (const std::string &label : outputLabels)
+        {
+            if (label.empty())
+                continue;
+            widestLabel = std::max(widestLabel, MeasureTextWidth(label, PARAM_FONT_SIZE));
+            anyLabel = true;
+        }
+        outputLabelHeight = anyLabel ? defaultFont.getLineSpacing(PARAM_FONT_SIZE) : 0.f;
+        maxContentWidth = std::max(maxContentWidth, widestLabel);
+
+        // A multiple of two grid steps keeps every pin on the grid, so wires leave it straight.
+        const float neededSpacing = std::max(PIN_SIZE * 2.f, widestLabel + SUB_SLOT_GAP);
+        outputSpacing = GetOutputCount() > 1
+                            ? std::ceil(neededSpacing / (GRID_SIZE * 2.f)) * GRID_SIZE * 2.f
+                            : 0.f;
+        maxContentWidth = std::max(maxContentWidth, GetOutputCount() * outputSpacing - NODE_MARGIN * 2.f);
         float slotsHeight = 0.f;
 
         for (std::size_t i = 0; i < slotCount; ++i)
@@ -196,7 +225,7 @@ namespace cc
 
         const float innerHeight = titleHeight + (slotCount > 0 ? TITLE_GAP + slotsHeight : 0.f);
         const float verticalMargin = slotCount > 0 ? NODE_MARGIN : COMPACT_MARGIN;
-        const sf::Vector2f nodeSize{maxContentWidth + NODE_MARGIN * 2.f, innerHeight + verticalMargin * 2.f};
+        const sf::Vector2f nodeSize{maxContentWidth + NODE_MARGIN * 2.f, innerHeight + verticalMargin * 2.f + outputLabelHeight};
         const sf::Vector2f topLeft = node->position - nodeSize * 0.5f;
         bounds = sf::FloatRect(topLeft, nodeSize);
 
@@ -231,17 +260,18 @@ namespace cc
             return sf::FloatRect(center - size * 0.5f, size);
         };
 
-        target.draw(FormArr({
-            grown(bounds),
-            grown(pinRect(GetInputPinPosition())),
-            grown(pinRect(GetOutputPinPosition())),
-        }));
+        std::vector<std::vector<sf::Vertex>> polys{grown(bounds)};
+        if (hasInput)
+            polys.push_back(grown(pinRect(GetInputPinPosition())));
+        for (int port = 0; port < GetOutputCount(); ++port)
+            polys.push_back(grown(pinRect(GetOutputPinPosition(port))));
+        target.draw(FormArr(polys));
     }
 
     void FlowchartEditor::EditorNode::Render(const FlowchartEditor &editor,
                                              const ScreenTransform &transform,
                                              bool highlightInputPin,
-                                             bool highlightOutputPin,
+                                             int highlightOutputPort,
                                              bool hovered) const
     {
         if (!node)
@@ -313,11 +343,13 @@ namespace cc
             }));
         };
 
-        drawPin(GetInputPinPosition(), -1.f, highlightInputPin);
-        drawPin(GetOutputPinPosition(), 1.f, highlightOutputPin);
+        if (hasInput)
+            drawPin(GetInputPinPosition(), -1.f, highlightInputPin);
+        for (int port = 0; port < GetOutputCount(); ++port)
+            drawPin(GetOutputPinPosition(port), 1.f, port == highlightOutputPort);
 
         // Without parameters, the title sits in the middle of the node.
-        const float titleCenterY = paramSlots.empty() ? topLeft.y + nodeSize.y * 0.5f
+        const float titleCenterY = paramSlots.empty() ? topLeft.y + (nodeSize.y - outputLabelHeight) * 0.5f
                                                       : topLeft.y + NODE_MARGIN + titleHeight * 0.5f;
         const sf::Vector2f titleScreenCenter(editor.renderTarget->mapCoordsToPixel({node->position.x, titleCenterY}));
 
@@ -335,5 +367,25 @@ namespace cc
 
         for (const ParamSlot &slot : paramSlots)
             slot.DrawBase(*editor.renderTarget, scaledParamCharSize);
+
+        // Output labels sit just above their pins.
+        const float labelCenterY = topLeft.y + nodeSize.y - outputLabelHeight * 0.5f -
+                                   (paramSlots.empty() ? COMPACT_MARGIN : NODE_MARGIN);
+        for (int port = 0; port < GetOutputCount(); ++port)
+        {
+            if (outputLabels[port].empty())
+                continue;
+
+            // The view is in screen pixels here, so map through the node's world view.
+            const sf::Vector2f center(editor.renderTarget->mapCoordsToPixel(
+                {GetOutputPinPosition(port).x, labelCenterY}, screenScope.PreviousView()));
+
+            sf::Text label(defaultFont, outputLabels[port], scaledParamCharSize);
+            label.setFillColor(NODE_TEXT_COLOR);
+            const sf::FloatRect lb = label.getLocalBounds();
+            label.setPosition({center.x - (lb.position.x + lb.size.x * 0.5f),
+                               center.y - (lb.position.y + lb.size.y * 0.5f)});
+            editor.renderTarget->draw(label);
+        }
     }
 }

@@ -66,6 +66,7 @@ namespace cc
             for (int c = 0; c < static_cast<int>(connections.size()); ++c)
             {
                 if (connections[c]->outputIndex == idx &&
+                    nodes[idx]->FiresOutput(connections[c]->outputPort) &&
                     std::find(activeConnections.begin(), activeConnections.end(), c) == activeConnections.end())
                 {
                     activeConnections.push_back(c);

@@ -152,12 +152,19 @@ namespace cc
             sf::FloatRect bounds;
             std::vector<ParamSlot> paramSlots;
 
+            // Pins, copied from the node's definition by UpdateLayout.
+            bool hasInput = true;
+            std::vector<std::string> outputLabels{std::string{}}; // one entry per output
+            float outputSpacing = 0.f;
+            float outputLabelHeight = 0.f;
+
             explicit EditorNode(FlowchartNode *node) : node(node) {}
 
             sf::Vector2f GetInputPinPosition() const;
-            sf::Vector2f GetOutputPinPosition() const;
+            sf::Vector2f GetOutputPinPosition(int port) const;
+            int GetOutputCount() const { return static_cast<int>(outputLabels.size()); }
             bool IsInputPinHit(sf::Vector2f worldPos, float radius) const;
-            bool IsOutputPinHit(sf::Vector2f worldPos, float radius) const;
+            int FindOutputPinAt(sf::Vector2f worldPos, float radius) const; // port, or -1
 
             ParamSlot *FindSlotAt(sf::Vector2f worldPos, std::optional<ValueType> requiredType = std::nullopt);
             const ParamSlot *FindSlotAt(sf::Vector2f worldPos, std::optional<ValueType> requiredType = std::nullopt) const;
@@ -166,7 +173,7 @@ namespace cc
             bool SyncWithNode();
             void UpdateLayout(const FlowchartEditor &editor, const ScreenTransform &transform);
             void Render(const FlowchartEditor &editor, const ScreenTransform &transform,
-                        bool highlightInputPin = false, bool highlightOutputPin = false,
+                        bool highlightInputPin = false, int highlightOutputPort = -1,
                         bool hovered = false) const;
             // Call before Render, which covers everything but the outer edge.
             void DrawRunningOutline(sf::RenderTarget &target) const;
@@ -177,6 +184,9 @@ namespace cc
             std::string id;
             std::string paletteLabel;
             sf::Color color{120, 125, 135};
+            bool hasInput = true;
+            // One label per output, left to right. "" draws no label; an empty list means no outputs.
+            std::vector<std::string> outputs{std::string{}};
 
             std::function<bool(const FlowchartNode &)> matches;
             std::function<std::string(const FlowchartNode &)> getDisplayName;
@@ -207,9 +217,16 @@ namespace cc
         std::function<Human *(uint64_t)> findHuman;
 
     private:
+        struct OutputPin
+        {
+            int node = -1;
+            int port = 0;
+        };
+
         struct PendingConnection
         {
             int outputNodeIndex = -1;
+            int outputPort = 0;
             std::vector<sf::Vector2f> bendPoints;
             RoutedConnection routed;
             bool draggedAwayFromPin = false;
@@ -249,7 +266,7 @@ namespace cc
 
         std::optional<PendingConnection> pendingConnection;
         std::optional<int> hoveredInputNodeIndex;
-        std::optional<int> hoveredOutputNodeIndex;
+        std::optional<OutputPin> hoveredOutputPin;
 
         Camera camera;
         sf::RenderTarget *renderTarget = nullptr;
@@ -266,14 +283,14 @@ namespace cc
 
         int FindNodeIndexAt(sf::Vector2f worldPos) const;
         int FindInputPinNodeAt(sf::Vector2f worldPos) const;
-        int FindOutputPinNodeAt(sf::Vector2f worldPos) const;
+        std::optional<OutputPin> FindOutputPinAt(sf::Vector2f worldPos) const;
         void UpdateHoverStates(sf::Vector2f mouseWorldPos);
 
         RoutedConnection BuildRoutedConnection(sf::Vector2f startPin,
                                                const std::vector<sf::Vector2f> &userBends,
                                                sf::Vector2f endPoint,
                                                bool endIsInputPin) const;
-        void CommitConnection(int outputNodeIndex, int inputNodeIndex, std::vector<sf::Vector2f> bendPoints);
+        void CommitConnection(int outputNodeIndex, int outputPort, int inputNodeIndex, std::vector<sf::Vector2f> bendPoints);
 
         void UpdateConnectionCreation(InputState &inputState, bool &mouseCaptured);
         void UpdateNodeDrag(InputState &inputState, bool &mouseCaptured);

@@ -34,20 +34,24 @@ namespace cc
         return -1;
     }
 
-    int FlowchartEditor::FindOutputPinNodeAt(sf::Vector2f worldPos) const
+    std::optional<FlowchartEditor::OutputPin> FlowchartEditor::FindOutputPinAt(sf::Vector2f worldPos) const
     {
         for (int i = static_cast<int>(editorNodes.size()) - 1; i >= 0; --i)
         {
-            if (editorNodes[i].node && editorNodes[i].IsOutputPinHit(worldPos, PIN_HIT_RADIUS))
-                return i;
+            if (!editorNodes[i].node)
+                continue;
+
+            const int port = editorNodes[i].FindOutputPinAt(worldPos, PIN_HIT_RADIUS);
+            if (port >= 0)
+                return OutputPin{i, port};
         }
-        return -1;
+        return std::nullopt;
     }
 
     void FlowchartEditor::UpdateHoverStates(sf::Vector2f mouseWorldPos)
     {
         hoveredInputNodeIndex.reset();
-        hoveredOutputNodeIndex.reset();
+        hoveredOutputPin.reset();
 
         if (pendingConnection)
         {
@@ -55,29 +59,28 @@ namespace cc
             if (targetIdx < 0)
                 targetIdx = FindNodeIndexAt(mouseWorldPos);
 
-            if (targetIdx >= 0 && targetIdx != pendingConnection->outputNodeIndex)
+            if (targetIdx >= 0 && targetIdx != pendingConnection->outputNodeIndex && editorNodes[targetIdx].hasInput)
                 hoveredInputNodeIndex = targetIdx;
             return;
         }
 
-        const int outIdx = FindOutputPinNodeAt(mouseWorldPos);
-        if (outIdx >= 0)
-            hoveredOutputNodeIndex = outIdx;
+        hoveredOutputPin = FindOutputPinAt(mouseWorldPos);
     }
 
     // -------------------------------------------------------------------------
     // Mouse Interaction
     // -------------------------------------------------------------------------
 
-    void FlowchartEditor::CommitConnection(int outputNodeIndex, int inputNodeIndex, std::vector<sf::Vector2f> bendPoints)
+    void FlowchartEditor::CommitConnection(int outputNodeIndex, int outputPort, int inputNodeIndex, std::vector<sf::Vector2f> bendPoints)
     {
         if (outputNodeIndex < 0 || inputNodeIndex < 0 || outputNodeIndex == inputNodeIndex)
             return;
 
-        // Replace bends if a connection between these two nodes already exists; otherwise create a new one.
+        // Replace bends if a connection from this output to this node already exists; otherwise create a new one.
         for (auto &existing : workingFlowchart.connections)
         {
-            if (existing && existing->outputIndex == outputNodeIndex && existing->inputIndex == inputNodeIndex)
+            if (existing && existing->outputIndex == outputNodeIndex &&
+                existing->outputPort == outputPort && existing->inputIndex == inputNodeIndex)
             {
                 existing->bendPoints = std::move(bendPoints);
                 flowchartDirty = true;
@@ -89,6 +92,7 @@ namespace cc
 
         auto connection = std::make_unique<FlowchartConnection>();
         connection->outputIndex = outputNodeIndex;
+        connection->outputPort = outputPort;
         connection->inputIndex = inputNodeIndex;
         connection->bendPoints = std::move(bendPoints);
         workingFlowchart.connections.push_back(std::move(connection));
@@ -122,8 +126,9 @@ namespace cc
                 pendingConnection.reset();
                 return;
             }
-            const sf::Vector2f startPin = editorNodes[sourceIdx].GetOutputPinPosition();
-            if (!editorNodes[sourceIdx].IsOutputPinHit(mouseWorldPos, PIN_HIT_RADIUS))
+            const int sourcePort = pendingConnection->outputPort;
+            const sf::Vector2f startPin = editorNodes[sourceIdx].GetOutputPinPosition(sourcePort);
+            if (editorNodes[sourceIdx].FindOutputPinAt(mouseWorldPos, PIN_HIT_RADIUS) != sourcePort)
                 pendingConnection->draggedAwayFromPin = true;
 
             UpdateHoverStates(mouseWorldPos);
@@ -146,7 +151,7 @@ namespace cc
                 std::vector<sf::Vector2f> bends = std::move(pendingConnection->bendPoints);
                 pendingConnection.reset();
                 hoveredInputNodeIndex.reset();
-                CommitConnection(sourceIdx, targetIdx, std::move(bends));
+                CommitConnection(sourceIdx, sourcePort, targetIdx, std::move(bends));
                 return;
             }
 
@@ -159,7 +164,7 @@ namespace cc
                     std::vector<sf::Vector2f> bends = std::move(pendingConnection->bendPoints);
                     pendingConnection.reset();
                     hoveredInputNodeIndex.reset();
-                    CommitConnection(sourceIdx, targetIdx, std::move(bends));
+                    CommitConnection(sourceIdx, sourcePort, targetIdx, std::move(bends));
                     return;
                 }
 
@@ -181,14 +186,15 @@ namespace cc
         if (mouseCaptured || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
             return;
 
-        const int outputNodeIdx = FindOutputPinNodeAt(mouseWorldPos);
-        if (outputNodeIdx < 0)
+        const std::optional<OutputPin> pin = FindOutputPinAt(mouseWorldPos);
+        if (!pin)
             return;
 
         PendingConnection created;
-        created.outputNodeIndex = outputNodeIdx;
+        created.outputNodeIndex = pin->node;
+        created.outputPort = pin->port;
         created.routed = BuildRoutedConnection(
-            editorNodes[outputNodeIdx].GetOutputPinPosition(),
+            editorNodes[pin->node].GetOutputPinPosition(pin->port),
             created.bendPoints,
             mouseWorldPos,
             false);
@@ -297,7 +303,7 @@ namespace cc
                 continue;
 
             if (it->IsInputPinHit(mouseWorldPos, PIN_HIT_RADIUS) ||
-                it->IsOutputPinHit(mouseWorldPos, PIN_HIT_RADIUS) ||
+                it->FindOutputPinAt(mouseWorldPos, PIN_HIT_RADIUS) >= 0 ||
                 it->FindSlotAt(mouseWorldPos) != nullptr)
             {
                 return;
@@ -319,7 +325,7 @@ namespace cc
 
         // Do not intercept clicks on pins or node bodies.
         if (FindInputPinNodeAt(mouseWorldPos) >= 0 ||
-            FindOutputPinNodeAt(mouseWorldPos) >= 0 ||
+            FindOutputPinAt(mouseWorldPos).has_value() ||
             FindNodeIndexAt(mouseWorldPos) >= 0)
         {
             return;

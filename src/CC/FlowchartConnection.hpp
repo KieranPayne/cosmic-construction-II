@@ -11,6 +11,7 @@ namespace cc
         int inputIndex = -1;
         int outputIndex = -1;
         std::vector<sf::Vector2f> bendPoints;
+        int outputPort = 0; // which output of the source node this leaves from
 
         FlowchartConnection() = default;
 
@@ -20,6 +21,7 @@ namespace cc
             s.field("outputIndex", outputIndex);
             s.field("bendPoints", bendPoints);
             s.field("id",id);   
+            s.field("outputPort", outputPort);
         }
     };
 }

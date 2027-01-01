@@ -66,6 +66,8 @@ namespace cc::flowchart_editor_detail
 
             ~ScreenSpaceScope() { target_.setView(previousView_); }
 
+            const sf::View &PreviousView() const { return previousView_; }
+
             ScreenSpaceScope(const ScreenSpaceScope &) = delete;
             ScreenSpaceScope &operator=(const ScreenSpaceScope &) = delete;
 

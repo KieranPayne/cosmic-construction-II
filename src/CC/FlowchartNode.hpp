@@ -57,5 +57,9 @@ namespace cc
         }
 
         virtual void Tick(Human* human) {}
+
+        // Asked once the node has finished: should a signal leave through this output?
+        // Branching nodes override this, e.g. an If node returns true for only one of its two outputs.
+        virtual bool FiresOutput(int port) const { return true; }
     };
 }

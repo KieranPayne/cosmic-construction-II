@@ -179,7 +179,7 @@ namespace cc
         auto draw = [&](std::size_t i, sf::Color color, float thickness, bool drawBendHandles)
         {
             const FlowchartConnection &c = *workingFlowchart.connections[i];
-            drawFull(editorNodes[c.outputIndex].GetOutputPinPosition(),
+            drawFull(editorNodes[c.outputIndex].GetOutputPinPosition(c.outputPort),
                      routedConnections[i],
                      editorNodes[c.inputIndex].GetInputPinPosition(),
                      color, thickness, drawBendHandles);
@@ -223,25 +223,27 @@ namespace cc
                 const sf::Vector2f endPoint = hasTarget
                                                   ? editorNodes[*hoveredInputNodeIndex].GetInputPinPosition()
                                                   : SnapToGrid(renderTarget->mapPixelToCoords(sf::Vector2i(mouseScreenPos)));
+                const sf::Vector2f startPin = sourceNode.GetOutputPinPosition(pendingConnection->outputPort);
                 const RoutedConnection routed = BuildRoutedConnection(
-                    sourceNode.GetOutputPinPosition(),
+                    startPin,
                     pendingConnection->bendPoints,
                     endPoint,
                     hasTarget);
 
-                drawFull(sourceNode.GetOutputPinPosition(), routed, endPoint, CONNECTION_BORDER_COLOR,
+                drawFull(startPin, routed, endPoint, CONNECTION_BORDER_COLOR,
                          CONNECTION_THICKNESS + CONNECTION_BORDER * 2.f, false, hasTarget);
-                drawFull(sourceNode.GetOutputPinPosition(), routed, endPoint, PREVIEW_CONNECTION_COLOR,
+                drawFull(startPin, routed, endPoint, PREVIEW_CONNECTION_COLOR,
                          CONNECTION_THICKNESS, true, hasTarget);
             }
         }
 
         // Repeat the hovered pin's highlight, which a wire's cap would otherwise hide.
-        if (!pendingConnection && hoveredOutputNodeIndex &&
-            static_cast<std::size_t>(*hoveredOutputNodeIndex) < nodeCount)
+        if (!pendingConnection && hoveredOutputPin &&
+            static_cast<std::size_t>(hoveredOutputPin->node) < nodeCount)
         {
             const float centerSide = PIN_SIZE - (NODE_OUTLINE_THICKNESS + PIN_RING_THICKNESS) * 2.f;
-            drawSquare(editorNodes[*hoveredOutputNodeIndex].GetOutputPinPosition(), centerSide, PIN_HIGHLIGHT_COLOR);
+            drawSquare(editorNodes[hoveredOutputPin->node].GetOutputPinPosition(hoveredOutputPin->port),
+                       centerSide, PIN_HIGHLIGHT_COLOR);
         }
     }
 
@@ -266,8 +268,11 @@ namespace cc
             for (int i = 0; i < static_cast<int>(editorNodes.size()); ++i)
             {
                 const bool highlightIn = hoveredInputNodeIndex.has_value() && *hoveredInputNodeIndex == i;
-                const bool highlightOut = (hoveredOutputNodeIndex.has_value() && *hoveredOutputNodeIndex == i) ||
-                                          (pendingConnection && pendingConnection->outputNodeIndex == i);
+                int highlightOut = -1;
+                if (pendingConnection && pendingConnection->outputNodeIndex == i)
+                    highlightOut = pendingConnection->outputPort;
+                else if (hoveredOutputPin && hoveredOutputPin->node == i)
+                    highlightOut = hoveredOutputPin->port;
                 const FlowchartTarget &target = HighlightedTarget();
                 const bool hovered = target.kind == FlowchartTarget::Kind::Node && target.nodeIndex == i;
                 const bool running = live && live->IsNodeRunning(editorNodes[i].node->id);

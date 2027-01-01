@@ -25,7 +25,7 @@ namespace cc
         dragOffset = {0.f, 0.f};
         pendingConnection.reset();
         hoveredInputNodeIndex.reset();
-        hoveredOutputNodeIndex.reset();
+        hoveredOutputPin.reset();
     }
 
     void FlowchartEditor::DeleteNode(int nodeIndex)

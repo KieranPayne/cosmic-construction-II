@@ -33,7 +33,10 @@ namespace cc
         if (node < 0)
             node = FindInputPinNodeAt(worldPos);
         if (node < 0)
-            node = FindOutputPinNodeAt(worldPos);
+        {
+            if (const std::optional<OutputPin> pin = FindOutputPinAt(worldPos))
+                node = pin->node;
+        }
         if (node >= 0)
         {
             target.kind = FlowchartTarget::Kind::Node;
@@ -88,7 +91,7 @@ namespace cc
             if (fromIdx >= nodeCount || toIdx >= nodeCount || !editorNodes[fromIdx].node || !editorNodes[toIdx].node)
                 continue;
 
-            sf::Vector2f prevPoint = editorNodes[fromIdx].GetOutputPinPosition();
+            sf::Vector2f prevPoint = editorNodes[fromIdx].GetOutputPinPosition(connection->outputPort);
             auto consider = [&](sf::Vector2f nextPoint, std::size_t userSegment)
             {
                 const float distance = DistancePointToSegment(worldPos, prevPoint, nextPoint);
