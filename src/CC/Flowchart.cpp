@@ -101,88 +101,28 @@ namespace cc
                            [&](int i)
                            { return connections[i]->id == id; });
     }
-    namespace
+    void Flowchart::CopyFrom(const Flowchart &source)
     {
-        // True if two nodes differ only in position or finished state
-        bool SameSettings(FlowchartNode &live, FlowchartNode &edited)
-        {
-            const auto position = edited.position;
-            const bool finished = edited.finished;
-            edited.position = live.position;
-            edited.finished = live.finished;
-
-            Serializer a(Serializer::Mode::WRITE, Serializer::Format::BINARY);
-            Serializer b(Serializer::Mode::WRITE, Serializer::Format::BINARY);
-            live.Serialize(a);
-            edited.Serialize(b);
-
-            edited.position = position;
-            edited.finished = finished;
-            return a.binary() == b.binary();
-        }
-    }
-
-    void Flowchart::ApplyEdit(Flowchart &edited)
-    {
-        // Work on a copy so the incoming change isn't modified
-        Flowchart copy;
         Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
-        edited.Serialize(writer);
-        Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
-        copy.Serialize(reader);
+        const_cast<Flowchart &>(source).Serialize(writer); // writing doesn't modify it
 
-        // Remember where execution is, by ID
-        std::vector<int> runningIds;
-        for (int i : nodesRunning)
-            runningIds.push_back(nodes[i]->id);
-
-        std::vector<std::pair<int, int>> signals; // connection ID, ticks left
-        for (std::size_t i = 0; i < activeConnections.size(); ++i)
-            signals.push_back({connections[activeConnections[i]]->id, activeTicksLeft[i]});
-
-        // Keep unchanged node objects, along with their internal progress
-        for (auto &incoming : copy.nodes)
-        {
-            for (auto &old : nodes)
-            {
-                if (old && old->id == incoming->id && SameSettings(*old, *incoming))
-                {
-                    old->position = incoming->position;
-                    incoming = std::move(old);
-                    break;
-                }
-            }
-        }
-
-        nodes = std::move(copy.nodes);
-        connections = std::move(copy.connections);
-        nextId = std::max(nextId, copy.nextId);
-
-        // Restore execution; deleted nodes and connections drop out
+        nodes.clear();
+        connections.clear();
         nodesRunning.clear();
-        for (int id : runningIds)
-            for (int i = 0; i < static_cast<int>(nodes.size()); ++i)
-                if (nodes[i]->id == id)
-                {
-                    nodes[i]->finished = false;
-                    nodesRunning.push_back(i);
-                }
-
         activeConnections.clear();
         activeTicksLeft.clear();
-        for (const auto &[id, ticks] : signals)
-            for (int i = 0; i < static_cast<int>(connections.size()); ++i)
-                if (connections[i]->id == id)
-                {
-                    activeConnections.push_back(i);
-                    activeTicksLeft.push_back(ticks);
-                }
 
-        // Restart only if the edit removed everything that was in progress
-        if (!finishedTicking && nodesRunning.empty() && activeConnections.empty())
-            StartTickingFlowchart();
+        Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
+        Serialize(reader);
     }
-    void Flowchart::LoadStructure(Flowchart &source)
+
+    void Flowchart::ApplyEdit(const Flowchart &edited)
+    {
+        CopyFrom(edited);
+        StartTickingFlowchart();
+    }
+
+    void Flowchart::LoadStructure(const Flowchart &source)
     {
         const std::vector<int> running = nodesRunning;
         const bool done = finishedTicking;
@@ -190,14 +130,11 @@ namespace cc
         for (const auto &node : nodes)
             finished.push_back(node->finished);
 
-        Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
-        source.Serialize(writer);
-        nodes.clear();
-        connections.clear();
-        Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
-        Serialize(reader);
+        CopyFrom(source);
 
         nodesRunning = running;
+        std::erase_if(nodesRunning, [this](int i)
+                      { return i >= static_cast<int>(nodes.size()); });
         finishedTicking = done;
         for (std::size_t i = 0; i < nodes.size() && i < finished.size(); ++i)
             nodes[i]->finished = finished[i];

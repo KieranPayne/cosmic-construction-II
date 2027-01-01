@@ -16,8 +16,12 @@ namespace cc
         bool IsNodeRunning(int id) const;
         bool IsConnectionActive(int id) const;
         Flowchart();
-        void ApplyEdit(Flowchart &edited);
-        void LoadStructure(Flowchart &source);
+        // Deep copy, including execution state.
+        void CopyFrom(const Flowchart &source);
+        // Takes the edited nodes and connections, then runs again from the start.
+        void ApplyEdit(const Flowchart &edited);
+        // Takes the source's nodes and connections, but keeps the current progress.
+        void LoadStructure(const Flowchart &source);
         void AddNode(FlowchartNode *node);
         void AddConnection(FlowchartConnection *connection);
         // should go through list of nodes and any that have type start are added to the nodes running list

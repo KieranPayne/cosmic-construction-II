@@ -17,6 +17,7 @@ namespace cc::flowchart_editor_detail
         using BendKind = Editor::ConnectionBendKind;
         using Definition = Editor::NodeEditorDefinition;
         using ParamSlot = Editor::ParamSlot;
+        using PinSide = Editor::PinSide;
         using RoutedConnection = Editor::RoutedConnection;
         using ValueType = Editor::ValueType;
         using Waypoint = Editor::ConnectionWaypoint;
@@ -41,7 +42,7 @@ namespace cc::flowchart_editor_detail
 
         inline constexpr float CONNECTION_THICKNESS = 4.f;
         inline constexpr float CONNECTION_HIT_DISTANCE = 9.f;
-        inline constexpr float USER_BEND_RADIUS = 4.5f;
+        inline constexpr float USER_BEND_SIZE = 10.f; // side of a square bend handle
 
         inline constexpr sf::Color CONNECTION_COLOR(220, 226, 238);
         inline constexpr sf::Color PREVIEW_CONNECTION_COLOR(255, 222, 110);
@@ -127,7 +128,7 @@ namespace cc::flowchart_editor_detail
         inline constexpr sf::Color HOVER_WIRE_GLOW(125, 135, 160); // opaque, so overlapping segments don't show
         inline constexpr float HOVER_CONNECTION_THICKNESS = 6.f;
         inline constexpr float HOVER_GLOW_THICKNESS = 12.f;
-        inline constexpr float HOVER_BEND_RADIUS = USER_BEND_RADIUS * 1.6f;
+        inline constexpr float HOVER_BEND_SIZE = USER_BEND_SIZE * 1.5f;
         inline constexpr float HOVER_NODE_LIGHTEN = 0.12f;
 
         // Wire borders and lanes

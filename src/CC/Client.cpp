@@ -67,6 +67,10 @@ namespace cc
 			}
 			return nullptr;
 		};
+		flowchartEditor->onClose = [this](FlowchartChange change)
+		{
+			currInputBundle.flowchartsChanged.push_back(std::move(change));
+		};
 	}
 
 	void Client::Tick()
@@ -124,10 +128,10 @@ namespace cc
 		{
 			currInputBundle.knowledgeDatabaseChanged = std::make_unique<KnowledgeDatabase>(world->knowledgeDatabase);
 		}
-		if (flowchartEditor->ConsumeFlowchartDirty())
-		{
-			currInputBundle.flowchartsChanged.push_back(flowchartEditor->BuildFlowchartChange());
-		}
+		// if (flowchartEditor->ConsumeFlowchartDirty())
+		// {
+		// 	currInputBundle.flowchartsChanged.push_back(flowchartEditor->BuildFlowchartChange());
+		// }
 
 		const double tickInterval = 1.0 / static_cast<double>(std::max(1.f, TPS));
 		const uint64_t targetBufferTicks = (server != nullptr) ? 1 : 2;
@@ -200,11 +204,8 @@ namespace cc
 			{
 				if (showingFlowchartEditor)
 				{
-					// Close and push the edited flowchart into the lockstep input bundle
-					currInputBundle.flowchartsChanged.push_back(flowchartEditor->BuildFlowchartChange());
-					flowchartEditor->ConsumeFlowchartDirty();
 					showingFlowchartEditor = false;
-					flowchartEditor->Hide();
+					flowchartEditor->Hide(); // sends the flowchart through onClose
 				}
 				else if (!paused && !showingKnowledgeGraph)
 				{

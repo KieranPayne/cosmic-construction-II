@@ -24,82 +24,66 @@ namespace cc
         return -1;
     }
 
-    int FlowchartEditor::FindInputPinNodeAt(sf::Vector2f worldPos) const
-    {
-        for (int i = static_cast<int>(editorNodes.size()) - 1; i >= 0; --i)
-        {
-            if (editorNodes[i].node && editorNodes[i].IsInputPinHit(worldPos, PIN_HIT_RADIUS))
-                return i;
-        }
-        return -1;
-    }
-
-    std::optional<FlowchartEditor::OutputPin> FlowchartEditor::FindOutputPinAt(sf::Vector2f worldPos) const
+    std::optional<FlowchartEditor::Pin> FlowchartEditor::FindPinAt(PinSide side, sf::Vector2f worldPos) const
     {
         for (int i = static_cast<int>(editorNodes.size()) - 1; i >= 0; --i)
         {
             if (!editorNodes[i].node)
                 continue;
 
-            const int port = editorNodes[i].FindOutputPinAt(worldPos, PIN_HIT_RADIUS);
+            const int port = editorNodes[i].FindPinAt(side, worldPos, PIN_HIT_RADIUS);
             if (port >= 0)
-                return OutputPin{i, port};
+                return Pin{i, port};
         }
         return std::nullopt;
     }
 
     void FlowchartEditor::UpdateHoverStates(sf::Vector2f mouseWorldPos)
     {
-        hoveredInputNodeIndex.reset();
+        hoveredInputPin.reset();
         hoveredOutputPin.reset();
 
-        if (pendingConnection)
+        if (!pendingConnection)
         {
-            int targetIdx = FindInputPinNodeAt(mouseWorldPos);
-            if (targetIdx < 0)
-                targetIdx = FindNodeIndexAt(mouseWorldPos);
-
-            if (targetIdx >= 0 && targetIdx != pendingConnection->outputNodeIndex && editorNodes[targetIdx].hasInput)
-                hoveredInputNodeIndex = targetIdx;
+            hoveredOutputPin = FindPinAt(PinSide::Output, mouseWorldPos);
             return;
         }
 
-        hoveredOutputPin = FindOutputPinAt(mouseWorldPos);
+        // A wire can be dropped on an input pin, or anywhere on a node to use its closest input.
+        std::optional<Pin> target = FindPinAt(PinSide::Input, mouseWorldPos);
+        if (!target)
+        {
+            if (const int node = FindNodeIndexAt(mouseWorldPos); node >= 0)
+            {
+                const int port = editorNodes[node].FindNearestPin(PinSide::Input, mouseWorldPos);
+                if (port >= 0)
+                    target = Pin{node, port};
+            }
+        }
+
+        if (target && target->node != pendingConnection->source.node)
+            hoveredInputPin = target;
     }
 
     // -------------------------------------------------------------------------
     // Mouse Interaction
     // -------------------------------------------------------------------------
 
-    void FlowchartEditor::CommitConnection(int outputNodeIndex, int outputPort, int inputNodeIndex, std::vector<sf::Vector2f> bendPoints)
+    void FlowchartEditor::CommitConnection(Pin source, Pin destination, std::vector<sf::Vector2f> bendPoints)
     {
-        if (outputNodeIndex < 0 || inputNodeIndex < 0 || outputNodeIndex == inputNodeIndex)
-            return;
-
-        // Replace bends if a connection from this output to this node already exists; otherwise create a new one.
-        for (auto &existing : workingFlowchart.connections)
-        {
-            if (existing && existing->outputIndex == outputNodeIndex &&
-                existing->outputPort == outputPort && existing->inputIndex == inputNodeIndex)
-            {
-                existing->bendPoints = std::move(bendPoints);
-                flowchartDirty = true;
-                routesDirty = true;
-                EnsureRoutesUpdated();
-                return;
-            }
-        }
+        // An output pin holds one connection, so the new one replaces any already there.
+        std::erase_if(workingFlowchart.connections, [source](const auto &existing)
+                      { return existing->outputIndex == source.node && existing->outputPort == source.port; });
 
         auto connection = std::make_unique<FlowchartConnection>();
-        connection->outputIndex = outputNodeIndex;
-        connection->outputPort = outputPort;
-        connection->inputIndex = inputNodeIndex;
+        connection->outputIndex = source.node;
+        connection->outputPort = source.port;
+        connection->inputIndex = destination.node;
+        connection->inputPort = destination.port;
         connection->bendPoints = std::move(bendPoints);
         workingFlowchart.connections.push_back(std::move(connection));
         workingFlowchart.EnsureIds();
-        flowchartDirty = true;
-        routesDirty = true;
-        EnsureRoutesUpdated();
+        MarkEdited();
     }
 
     void FlowchartEditor::UpdateConnectionCreation(InputState &inputState, bool &mouseCaptured)
@@ -109,98 +93,58 @@ namespace cc
 
         const sf::Vector2f mouseWorldPos = ScreenToWorld(sf::Vector2i(inputState.mousePosition));
 
-        if (pendingConnection)
+        if (!pendingConnection)
         {
-            mouseCaptured = true;
-
-            if (inputState.Pressed(sf::Mouse::Button::Right) || inputState.Pressed(sf::Keyboard::Key::Escape))
-            {
-                pendingConnection.reset();
-                hoveredInputNodeIndex.reset();
+            if (mouseCaptured || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
                 return;
-            }
 
-            const int sourceIdx = pendingConnection->outputNodeIndex;
-            if (sourceIdx < 0 || static_cast<std::size_t>(sourceIdx) >= editorNodes.size() || !editorNodes[sourceIdx].node)
+            if (const std::optional<Pin> pin = FindPinAt(PinSide::Output, mouseWorldPos))
             {
-                pendingConnection.reset();
-                return;
-            }
-            const int sourcePort = pendingConnection->outputPort;
-            const sf::Vector2f startPin = editorNodes[sourceIdx].GetOutputPinPosition(sourcePort);
-            if (editorNodes[sourceIdx].FindOutputPinAt(mouseWorldPos, PIN_HIT_RADIUS) != sourcePort)
-                pendingConnection->draggedAwayFromPin = true;
-
-            UpdateHoverStates(mouseWorldPos);
-
-            const bool hasValidTarget = hoveredInputNodeIndex.has_value();
-            const sf::Vector2f previewEnd = hasValidTarget
-                                                ? editorNodes[*hoveredInputNodeIndex].GetInputPinPosition()
-                                                : mouseWorldPos;
-
-            pendingConnection->routed = BuildRoutedConnection(
-                startPin,
-                pendingConnection->bendPoints,
-                previewEnd,
-                hasValidTarget);
-
-            // Releasing after dragging onto a valid destination node completes the connection immediately.
-            if (inputState.Released(sf::Mouse::Button::Left) && pendingConnection->draggedAwayFromPin && hasValidTarget)
-            {
-                const int targetIdx = *hoveredInputNodeIndex;
-                std::vector<sf::Vector2f> bends = std::move(pendingConnection->bendPoints);
-                pendingConnection.reset();
-                hoveredInputNodeIndex.reset();
-                CommitConnection(sourceIdx, sourcePort, targetIdx, std::move(bends));
-                return;
-            }
-
-            // Clicking either finishes the connection on a destination node or inserts a grid-snapped bend midway.
-            if (inputState.Pressed(sf::Mouse::Button::Left))
-            {
-                if (hasValidTarget)
-                {
-                    const int targetIdx = *hoveredInputNodeIndex;
-                    std::vector<sf::Vector2f> bends = std::move(pendingConnection->bendPoints);
-                    pendingConnection.reset();
-                    hoveredInputNodeIndex.reset();
-                    CommitConnection(sourceIdx, sourcePort, targetIdx, std::move(bends));
-                    return;
-                }
-
-                const sf::Vector2f snappedBend = SnapToGrid(mouseWorldPos);
-                if (pendingConnection->bendPoints.empty() ||
-                    DistanceSquared(pendingConnection->bendPoints.back(), snappedBend) > 0.01f)
-                {
-                    pendingConnection->bendPoints.push_back(snappedBend);
-                    pendingConnection->routed = BuildRoutedConnection(
-                        startPin,
-                        pendingConnection->bendPoints,
-                        previewEnd,
-                        hasValidTarget);
-                }
+                pendingConnection = PendingConnection{*pin};
+                mouseCaptured = true;
             }
             return;
         }
 
-        if (mouseCaptured || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
-            return;
-
-        const std::optional<OutputPin> pin = FindOutputPinAt(mouseWorldPos);
-        if (!pin)
-            return;
-
-        PendingConnection created;
-        created.outputNodeIndex = pin->node;
-        created.outputPort = pin->port;
-        created.routed = BuildRoutedConnection(
-            editorNodes[pin->node].GetOutputPinPosition(pin->port),
-            created.bendPoints,
-            mouseWorldPos,
-            false);
-
-        pendingConnection = std::move(created);
         mouseCaptured = true;
+
+        const Pin source = pendingConnection->source;
+        const bool sourceExists = source.node >= 0 && source.node < static_cast<int>(editorNodes.size()) &&
+                                  editorNodes[source.node].node;
+        if (!sourceExists || inputState.Pressed(sf::Mouse::Button::Right) ||
+            inputState.Pressed(sf::Keyboard::Key::Escape))
+        {
+            pendingConnection.reset();
+            hoveredInputPin.reset();
+            return;
+        }
+
+        if (editorNodes[source.node].FindPinAt(PinSide::Output, mouseWorldPos, PIN_HIT_RADIUS) != source.port)
+            pendingConnection->draggedAwayFromPin = true;
+
+        UpdateHoverStates(mouseWorldPos);
+
+        // Finish by releasing a drag over a destination, or by clicking one.
+        const bool pressed = inputState.Pressed(sf::Mouse::Button::Left);
+        const bool dropped = inputState.Released(sf::Mouse::Button::Left) && pendingConnection->draggedAwayFromPin;
+        if (hoveredInputPin && (pressed || dropped))
+        {
+            const Pin destination = *hoveredInputPin;
+            std::vector<sf::Vector2f> bends = std::move(pendingConnection->bendPoints);
+            pendingConnection.reset();
+            hoveredInputPin.reset();
+            CommitConnection(source, destination, std::move(bends));
+            return;
+        }
+
+        // Clicking anywhere else adds a grid-snapped bend midway.
+        if (pressed)
+        {
+            const sf::Vector2f snappedBend = SnapToGrid(mouseWorldPos);
+            auto &bends = pendingConnection->bendPoints;
+            if (bends.empty() || bends.back() != snappedBend)
+                bends.push_back(snappedBend);
+        }
     }
 
     bool FlowchartEditor::ViolatesNodeSpacing(const FlowchartNode *ignoreNode,
@@ -285,9 +229,7 @@ namespace cc
                 if (draggedNode->position != resolvedPos)
                 {
                     draggedNode->position = resolvedPos;
-                    flowchartDirty = true;
-                    routesDirty = true;
-                    SyncNodeLayouts();
+                    MarkEdited();
                 }
             }
             return;
@@ -302,8 +244,8 @@ namespace cc
             if (!it->node || !it->bounds.contains(mouseWorldPos))
                 continue;
 
-            if (it->IsInputPinHit(mouseWorldPos, PIN_HIT_RADIUS) ||
-                it->FindOutputPinAt(mouseWorldPos, PIN_HIT_RADIUS) >= 0 ||
+            if (it->FindPinAt(PinSide::Input, mouseWorldPos, PIN_HIT_RADIUS) >= 0 ||
+                it->FindPinAt(PinSide::Output, mouseWorldPos, PIN_HIT_RADIUS) >= 0 ||
                 it->FindSlotAt(mouseWorldPos) != nullptr)
             {
                 return;
@@ -316,44 +258,73 @@ namespace cc
         }
     }
 
-    void FlowchartEditor::UpdateConnectionClick(InputState &inputState, bool &mouseCaptured)
+    void FlowchartEditor::UpdateBendDrag(InputState &inputState, bool &mouseCaptured)
     {
-        if (!renderTarget || mouseCaptured || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
+        if (!renderTarget)
             return;
 
         const sf::Vector2f mouseWorldPos = ScreenToWorld(sf::Vector2i(inputState.mousePosition));
 
-        // Do not intercept clicks on pins or node bodies.
-        if (FindInputPinNodeAt(mouseWorldPos) >= 0 ||
-            FindOutputPinAt(mouseWorldPos).has_value() ||
-            FindNodeIndexAt(mouseWorldPos) >= 0)
+        if (draggedBend)
         {
+            if (!inputState.Down(sf::Mouse::Button::Left))
+            {
+                FinishBendDrag();
+                return;
+            }
+
+            mouseCaptured = true;
+
+            auto &bend = workingFlowchart.connections[draggedBend->connectionIndex]->bendPoints[draggedBend->bendIndex];
+            const sf::Vector2f snapped = SnapToGrid(mouseWorldPos);
+
+            // Bends stay off nodes, where they couldn't be picked up again.
+            if (bend != snapped && FindNodeIndexAt(snapped) < 0)
+            {
+                bend = snapped;
+                MarkEdited();
+            }
             return;
         }
 
-        const std::optional<ConnectionHit> hit = FindConnectionAt(mouseWorldPos);
-        if (!hit)
+        if (mouseCaptured || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
             return;
 
-        FlowchartConnection *hitConnection = workingFlowchart.connections[hit->connectionIndex].get();
-        const sf::Vector2f snappedBend = SnapToGrid(mouseWorldPos);
-        const std::size_t insertIdx = std::min(hit->userSegmentIndex, hitConnection->bendPoints.size());
-
-        const bool duplicatesPrev = insertIdx > 0 &&
-                                    DistanceSquared(hitConnection->bendPoints[insertIdx - 1], snappedBend) < 0.01f;
-        const bool duplicatesNext = insertIdx < hitConnection->bendPoints.size() &&
-                                    DistanceSquared(hitConnection->bendPoints[insertIdx], snappedBend) < 0.01f;
-
-        if (!duplicatesPrev && !duplicatesNext)
+        FlowchartTarget target = FindTargetAt(mouseWorldPos);
+        if (target.kind == FlowchartTarget::Kind::Connection)
         {
-            hitConnection->bendPoints.insert(
-                hitConnection->bendPoints.begin() + static_cast<std::ptrdiff_t>(insertIdx),
-                snappedBend);
-            flowchartDirty = true;
-            routesDirty = true;
-            EnsureRoutesUpdated();
+            // Insert a bend where the wire was pressed, then drag it like any other.
+            const std::optional<ConnectionHit> hit = FindConnectionAt(mouseWorldPos);
+            if (!hit)
+                return;
+
+            auto &bends = workingFlowchart.connections[hit->connectionIndex]->bendPoints;
+            const std::size_t index = std::min(hit->userSegmentIndex, bends.size());
+            bends.insert(bends.begin() + static_cast<std::ptrdiff_t>(index), SnapToGrid(mouseWorldPos));
+
+            target.kind = FlowchartTarget::Kind::Bend;
+            target.bendIndex = static_cast<int>(index);
+            MarkEdited();
         }
 
-        mouseCaptured = true;
+        if (target.kind == FlowchartTarget::Kind::Bend)
+        {
+            draggedBend = target;
+            mouseCaptured = true;
+        }
+    }
+
+    void FlowchartEditor::FinishBendDrag()
+    {
+        auto &bends = workingFlowchart.connections[draggedBend->connectionIndex]->bendPoints;
+        draggedBend.reset();
+
+        // Merge bends that were dropped on top of each other.
+        const auto duplicates = std::unique(bends.begin(), bends.end());
+        if (duplicates != bends.end())
+        {
+            bends.erase(duplicates, bends.end());
+            MarkEdited();
+        }
     }
 }

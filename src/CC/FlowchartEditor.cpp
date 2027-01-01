@@ -1,5 +1,6 @@
 #include "FlowchartEditorInternal.hpp"
 
+#include <set>
 #include <utility>
 
 namespace cc
@@ -38,32 +39,33 @@ namespace cc
 
     void FlowchartEditor::Hide()
     {
+        if (targetHumanId == 0)
+            return;
+
+        FlowchartChange change = BuildFlowchartChange();
         targetHumanId = 0;
-        flowchartDirty = false;
         routesDirty = false;
         ResetInteraction();
+
+        if (onClose)
+            onClose(std::move(change));
     }
 
     void FlowchartEditor::OpenForHuman(Human *human)
     {
-        if (!human)
+        if (!human || human->id == targetHumanId)
             return;
 
+        Hide(); // send the edits made to the previous human
+
         targetHumanId = human->id;
-        flowchartDirty = false;
         routesDirty = true;
         ResetInteraction();
         human->flowchart.EnsureIds();
-        Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
-        human->flowchart.Serialize(writer);
 
-        workingFlowchart.nodes.clear();
-        workingFlowchart.connections.clear();
-        editorNodes.clear();
+        editorNodes.clear(); // these point into the flowchart, so they go first
         routedConnections.clear();
-
-        Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
-        workingFlowchart.Serialize(reader);
+        workingFlowchart.CopyFrom(human->flowchart);
 
         for (auto &nodePtr : workingFlowchart.nodes)
         {
@@ -72,19 +74,21 @@ namespace cc
             editorNodes.push_back(std::move(editorNode));
         }
 
-        // Drop connections to pins that the node types don't have.
-        std::erase_if(workingFlowchart.connections, [this](const auto &connection)
+        // Drop connections to pins that don't exist, and any beyond the first on an output pin.
+        std::set<std::pair<int, int>> usedOutputs;
+        std::erase_if(workingFlowchart.connections, [&](const auto &connection)
                       {
-                          const int count = static_cast<int>(workingFlowchart.nodes.size());
-                          if (!connection || connection->outputIndex < 0 || connection->outputIndex >= count ||
-                              connection->inputIndex < 0 || connection->inputIndex >= count)
-                              return false;
+                          auto hasPin = [this](int node, PinSide side, int port)
+                          {
+                              return node >= 0 && node < static_cast<int>(workingFlowchart.nodes.size()) &&
+                                     port >= 0 &&
+                                     port < static_cast<int>(GetPinLabels(*workingFlowchart.nodes[node], side).size());
+                          };
 
-                          const auto *source = FindNodeDefinition(*workingFlowchart.nodes[connection->outputIndex]);
-                          const auto *target = FindNodeDefinition(*workingFlowchart.nodes[connection->inputIndex]);
-                          const int outputCount = source ? static_cast<int>(source->outputs.size()) : 1;
-                          return (target && !target->hasInput) ||
-                                 connection->outputPort < 0 || connection->outputPort >= outputCount; });
+                          return !connection ||
+                                 !hasPin(connection->outputIndex, PinSide::Output, connection->outputPort) ||
+                                 !hasPin(connection->inputIndex, PinSide::Input, connection->inputPort) ||
+                                 !usedOutputs.insert({connection->outputIndex, connection->outputPort}).second; });
 
         SyncNodeLayouts();
     }
@@ -113,7 +117,7 @@ namespace cc
             const ContextMenu::Capture menuCapture = contextMenu.Update(inputState);
             if (menuCapture.mouse)
             {
-                hoveredInputNodeIndex.reset();
+                hoveredInputPin.reset();
                 hoveredOutputPin.reset();
                 return true;
             }
@@ -127,11 +131,8 @@ namespace cc
             return true;
         }
 
-        if (draggedNode || pendingConnection)
+        if (IsDragging())
             mouseGuard.Block();
-
-        if (renderTarget)
-            UpdateHoverStates(ScreenToWorld(sf::Vector2i(inputState.mousePosition)));
 
         auto accumulate = [&](const WidgetCapture &cap)
         {
@@ -165,13 +166,11 @@ namespace cc
         }
         if (anyNodeChanged)
         {
-            flowchartDirty = true;
-            routesDirty = true;
-            SyncNodeLayouts();
+            MarkEdited();
         }
 
         // Right-click a node, connection or bend for its options.
-        if (renderTarget && !draggedNode && !pendingConnection && !mouseCaptured &&
+        if (renderTarget && !IsDragging() && !mouseCaptured &&
             !inputState.mouseIsBlocked && inputState.Pressed(sf::Mouse::Button::Right))
         {
             const sf::Vector2f worldPos = ScreenToWorld(sf::Vector2i(inputState.mousePosition));
@@ -185,18 +184,12 @@ namespace cc
 
         // 4. Create connections by clicking an outgoing pin and wiring to another node (with optional mid-drag bends).
         UpdateConnectionCreation(inputState, mouseCaptured);
-        if (mouseCaptured)
-            mouseGuard.Block();
 
         // 5. Drag nodes when clicked outside of pins and parameter slots, snapping to grid points.
         UpdateNodeDrag(inputState, mouseCaptured);
-        if (mouseCaptured)
-            mouseGuard.Block();
 
-        // 6. Click an existing connection segment to insert a grid-snapped user bend.
-        UpdateConnectionClick(inputState, mouseCaptured);
-        if (mouseCaptured)
-            mouseGuard.Block();
+        // 6. Drag bends. Pressing on a wire inserts a new bend and drags that.
+        UpdateBendDrag(inputState, mouseCaptured);
 
         if (renderTarget)
             UpdateHoverStates(ScreenToWorld(sf::Vector2i(inputState.mousePosition)));
@@ -206,9 +199,10 @@ namespace cc
 
         // Done last, so it reflects this frame's edits and camera movement.
         const bool canHover = renderTarget && !mouseCaptured && !inputState.mouseIsBlocked &&
-                              !draggedNode && !pendingConnection;
-        hoverTarget = canHover ? FindTargetAt(ScreenToWorld(sf::Vector2i(inputState.mousePosition)))
-                               : FlowchartTarget{};
+                              !IsDragging();
+        hoverTarget = draggedBend ? *draggedBend
+                      : canHover  ? FindTargetAt(ScreenToWorld(sf::Vector2i(inputState.mousePosition)))
+                                  : FlowchartTarget{};
 
         return keyboardCaptured || mouseCaptured;
     }
@@ -274,30 +268,26 @@ namespace cc
         camera.SetView(renderTarget);
         const ScreenTransform transform = ComputeScreenTransform();
         if (IsValidZoom(transform.zoom))
-        {
-            for (auto &editorNode : editorNodes)
-                editorNode.UpdateLayout(*this, transform);
-            EnsureRoutesUpdated();
-        }
+            LayoutNodes(transform);
         renderTarget->setView(originalView);
     }
 
-    // -------------------------------------------------------------------------
-    // Change Tracking
-    // -------------------------------------------------------------------------
+    void FlowchartEditor::LayoutNodes(const ScreenTransform &transform)
+    {
+        for (auto &editorNode : editorNodes)
+            editorNode.UpdateLayout(*this, transform);
+        EnsureRoutesUpdated();
+    }
 
-    bool FlowchartEditor::ConsumeFlowchartDirty() { return std::exchange(flowchartDirty, false); }
+    // -------------------------------------------------------------------------
+    // Syncing
+    // -------------------------------------------------------------------------
 
     FlowchartChange FlowchartEditor::BuildFlowchartChange() const
     {
         FlowchartChange change;
         change.humanId = targetHumanId;
-
-        Serializer writer(Serializer::Mode::WRITE, Serializer::Format::BINARY);
-        const_cast<Flowchart &>(workingFlowchart).Serialize(writer);
-
-        Serializer reader(Serializer::Mode::READ, Serializer::Format::BINARY, {}, writer.binary());
-        change.flowchart.Serialize(reader);
+        change.flowchart.CopyFrom(workingFlowchart);
         return change;
     }
 }

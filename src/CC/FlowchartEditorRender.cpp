@@ -1,6 +1,6 @@
 #include "FlowchartEditorInternal.hpp"
 
-#include <SFML/Graphics/CircleShape.hpp>
+#include <SFML/Graphics/RectangleShape.hpp>
 #include <SFML/Graphics/VertexArray.hpp>
 #include <algorithm>
 #include <cmath>
@@ -9,6 +9,21 @@
 namespace cc
 {
     using namespace flowchart_editor_detail;
+
+    namespace
+    {
+        void DrawSquare(sf::RenderTarget &target, sf::Vector2f center, float side, sf::Color color,
+                        float outlineThickness = 0.f, sf::Color outlineColor = sf::Color::Transparent)
+        {
+            sf::RectangleShape square({side, side});
+            square.setOrigin({side * 0.5f, side * 0.5f});
+            square.setPosition(center);
+            square.setFillColor(color);
+            square.setOutlineThickness(outlineThickness);
+            square.setOutlineColor(outlineColor);
+            target.draw(square);
+        }
+    }
 
     // -------------------------------------------------------------------------
     // Drawing
@@ -67,31 +82,14 @@ namespace cc
                      thickness);
         }
 
-        // Fill corner joints smoothly and highlight user-placed bends distinctly from pathfinding bends.
-        const float autoJointRadius = thickness * 0.5f;
-        sf::CircleShape joint(autoJointRadius, 16);
-        joint.setOrigin({autoJointRadius, autoJointRadius});
-        joint.setFillColor(color);
-
-        sf::CircleShape userHandle(USER_BEND_RADIUS, 16);
-        userHandle.setOrigin({USER_BEND_RADIUS, USER_BEND_RADIUS});
-        userHandle.setFillColor(USER_BEND_COLOR);
-        userHandle.setOutlineThickness(1.2f);
-        userHandle.setOutlineColor(PIN_OUTLINE_COLOR);
-
+        // Square off the corners, and mark user-placed bends with a handle.
         for (std::size_t i = 1; i + 1 < routed.waypoints.size(); ++i)
         {
             const Waypoint &wp = routed.waypoints[i];
             if (wp.kind == BendKind::User && drawBendHandles)
-            {
-                userHandle.setPosition(wp.position);
-                renderTarget->draw(userHandle);
-            }
+                DrawSquare(*renderTarget, wp.position, USER_BEND_SIZE, USER_BEND_COLOR, 1.5f, PIN_OUTLINE_COLOR);
             else
-            {
-                joint.setPosition(wp.position);
-                renderTarget->draw(joint);
-            }
+                DrawSquare(*renderTarget, wp.position, thickness, color);
         }
     }
 
@@ -106,13 +104,8 @@ namespace cc
         if (target.bendIndex >= static_cast<int>(bends.size()))
             return;
 
-        sf::CircleShape handle(HOVER_BEND_RADIUS, 20);
-        handle.setOrigin({HOVER_BEND_RADIUS, HOVER_BEND_RADIUS});
-        handle.setPosition(SnapToGrid(bends[target.bendIndex]));
-        handle.setFillColor(USER_BEND_COLOR);
-        handle.setOutlineThickness(2.5f);
-        handle.setOutlineColor(HOVER_GLOW_INNER);
-        renderTarget->draw(handle);
+        DrawSquare(*renderTarget, SnapToGrid(bends[target.bendIndex]), HOVER_BEND_SIZE,
+                   USER_BEND_COLOR, 2.5f, HOVER_GLOW_INNER);
     }
 
     void FlowchartEditor::DrawNodeHalo(const EditorNode &editorNode, float inset) const
@@ -135,15 +128,6 @@ namespace cc
         const std::size_t nodeCount = editorNodes.size();
         const std::size_t count = std::min(workingFlowchart.connections.size(), routedConnections.size());
 
-        auto drawSquare = [&](sf::Vector2f center, float side, sf::Color color)
-        {
-            sf::RectangleShape square({side, side});
-            square.setOrigin({side * 0.5f, side * 0.5f});
-            square.setPosition(center);
-            square.setFillColor(color);
-            renderTarget->draw(square);
-        };
-
         auto drawFull = [&](sf::Vector2f startPin, const RoutedConnection &inner, sf::Vector2f endPoint, sf::Color color,
                             float thickness = CONNECTION_THICKNESS, bool drawBendHandles = true,
                             bool endsAtPin = true)
@@ -159,8 +143,8 @@ namespace cc
             // A cap over each pin. It grows with the thickness, so the border pass outlines the fill pass.
             // At normal thickness the border exactly covers the pin. A loose end just gets a small cap.
             const float capSide = thickness + PIN_SIZE - (CONNECTION_THICKNESS + CONNECTION_BORDER * 2.f);
-            drawSquare(startPin, capSide, color);
-            drawSquare(endPoint, endsAtPin ? capSide : thickness, color);
+            DrawSquare(*renderTarget, startPin, capSide, color);
+            DrawSquare(*renderTarget, endPoint, endsAtPin ? capSide : thickness, color);
         };
 
         const FlowchartTarget &highlighted = HighlightedTarget();
@@ -179,13 +163,12 @@ namespace cc
         auto draw = [&](std::size_t i, sf::Color color, float thickness, bool drawBendHandles)
         {
             const FlowchartConnection &c = *workingFlowchart.connections[i];
-            drawFull(editorNodes[c.outputIndex].GetOutputPinPosition(c.outputPort),
+            drawFull(editorNodes[c.outputIndex].GetPinPosition(PinSide::Output, c.outputPort),
                      routedConnections[i],
-                     editorNodes[c.inputIndex].GetInputPinPosition(),
+                     editorNodes[c.inputIndex].GetPinPosition(PinSide::Input, c.inputPort),
                      color, thickness, drawBendHandles);
         };
 
-        // Wires that share a source or destination are drawn as one group, so borders don't cut their junctions.
         std::vector<std::size_t> order;
         for (std::size_t i = 0; i < count; ++i)
         {
@@ -213,17 +196,17 @@ namespace cc
         }
         DrawHoveredBend();
 
-        if (pendingConnection && pendingConnection->outputNodeIndex >= 0 &&
-            static_cast<std::size_t>(pendingConnection->outputNodeIndex) < nodeCount)
+        if (pendingConnection && static_cast<std::size_t>(pendingConnection->source.node) < nodeCount)
         {
-            const EditorNode &sourceNode = editorNodes[pendingConnection->outputNodeIndex];
+            const Pin source = pendingConnection->source;
+            const EditorNode &sourceNode = editorNodes[source.node];
             if (sourceNode.node)
             {
-                const bool hasTarget = hoveredInputNodeIndex.has_value();
-                const sf::Vector2f endPoint = hasTarget
-                                                  ? editorNodes[*hoveredInputNodeIndex].GetInputPinPosition()
-                                                  : SnapToGrid(renderTarget->mapPixelToCoords(sf::Vector2i(mouseScreenPos)));
-                const sf::Vector2f startPin = sourceNode.GetOutputPinPosition(pendingConnection->outputPort);
+                const bool hasTarget = hoveredInputPin.has_value();
+                const sf::Vector2f endPoint =
+                    hasTarget ? editorNodes[hoveredInputPin->node].GetPinPosition(PinSide::Input, hoveredInputPin->port)
+                              : SnapToGrid(renderTarget->mapPixelToCoords(sf::Vector2i(mouseScreenPos)));
+                const sf::Vector2f startPin = sourceNode.GetPinPosition(PinSide::Output, source.port);
                 const RoutedConnection routed = BuildRoutedConnection(
                     startPin,
                     pendingConnection->bendPoints,
@@ -242,7 +225,8 @@ namespace cc
             static_cast<std::size_t>(hoveredOutputPin->node) < nodeCount)
         {
             const float centerSide = PIN_SIZE - (NODE_OUTLINE_THICKNESS + PIN_RING_THICKNESS) * 2.f;
-            drawSquare(editorNodes[hoveredOutputPin->node].GetOutputPinPosition(hoveredOutputPin->port),
+            DrawSquare(*renderTarget,
+                       editorNodes[hoveredOutputPin->node].GetPinPosition(PinSide::Output, hoveredOutputPin->port),
                        centerSide, PIN_HIGHLIGHT_COLOR);
         }
     }
@@ -257,9 +241,7 @@ namespace cc
         const ScreenTransform transform = ComputeScreenTransform();
         if (IsValidZoom(transform.zoom))
         {
-            for (auto &editorNode : editorNodes)
-                editorNode.UpdateLayout(*this, transform);
-            EnsureRoutesUpdated();
+            LayoutNodes(transform);
 
             DrawGrid(transform);
             const Human *human = findHuman ? findHuman(targetHumanId) : nullptr;
@@ -267,12 +249,13 @@ namespace cc
 
             for (int i = 0; i < static_cast<int>(editorNodes.size()); ++i)
             {
-                const bool highlightIn = hoveredInputNodeIndex.has_value() && *hoveredInputNodeIndex == i;
-                int highlightOut = -1;
-                if (pendingConnection && pendingConnection->outputNodeIndex == i)
-                    highlightOut = pendingConnection->outputPort;
-                else if (hoveredOutputPin && hoveredOutputPin->node == i)
-                    highlightOut = hoveredOutputPin->port;
+                auto portOnThisNode = [i](const std::optional<Pin> &pin)
+                { return pin && pin->node == i ? pin->port : -1; };
+
+                const int highlightIn = portOnThisNode(hoveredInputPin);
+                const int highlightOut = pendingConnection && pendingConnection->source.node == i
+                                             ? pendingConnection->source.port
+                                             : portOnThisNode(hoveredOutputPin);
                 const FlowchartTarget &target = HighlightedTarget();
                 const bool hovered = target.kind == FlowchartTarget::Kind::Node && target.nodeIndex == i;
                 const bool running = live && live->IsNodeRunning(editorNodes[i].node->id);

@@ -36,6 +36,12 @@ namespace cc
             Pathfinding
         };
 
+        enum class PinSide
+        {
+            Input, // top edge of a node
+            Output // bottom edge of a node
+        };
+
         struct ConnectionWaypoint
         {
             sf::Vector2f position{0.f, 0.f};
@@ -62,6 +68,13 @@ namespace cc
         {
             bool keyboard = false;
             bool mouse = false;
+
+            WidgetCapture &operator|=(WidgetCapture other)
+            {
+                keyboard = keyboard || other.keyboard;
+                mouse = mouse || other.mouse;
+                return *this;
+            }
         };
 
         struct ParamSlot
@@ -144,6 +157,7 @@ namespace cc
             void SyncFromTarget();
             void WriteIntToTarget(int value);
             void WriteBoolToTarget(bool value);
+            WidgetCapture UpdateDropdown(Dropdown &dropdown, InputState &inputState);
         };
 
         struct EditorNode
@@ -152,19 +166,12 @@ namespace cc
             sf::FloatRect bounds;
             std::vector<ParamSlot> paramSlots;
 
-            // Pins, copied from the node's definition by UpdateLayout.
-            bool hasInput = true;
-            std::vector<std::string> outputLabels{std::string{}}; // one entry per output
-            float outputSpacing = 0.f;
-            float outputLabelHeight = 0.f;
-
             explicit EditorNode(FlowchartNode *node) : node(node) {}
 
-            sf::Vector2f GetInputPinPosition() const;
-            sf::Vector2f GetOutputPinPosition(int port) const;
-            int GetOutputCount() const { return static_cast<int>(outputLabels.size()); }
-            bool IsInputPinHit(sf::Vector2f worldPos, float radius) const;
-            int FindOutputPinAt(sf::Vector2f worldPos, float radius) const; // port, or -1
+            int GetPinCount(PinSide side) const { return static_cast<int>(Row(side).labels.size()); }
+            sf::Vector2f GetPinPosition(PinSide side, int port) const;
+            int FindPinAt(PinSide side, sf::Vector2f worldPos, float radius) const; // port, or -1
+            int FindNearestPin(PinSide side, sf::Vector2f worldPos) const;          // port, or -1
 
             ParamSlot *FindSlotAt(sf::Vector2f worldPos, std::optional<ValueType> requiredType = std::nullopt);
             const ParamSlot *FindSlotAt(sf::Vector2f worldPos, std::optional<ValueType> requiredType = std::nullopt) const;
@@ -173,10 +180,25 @@ namespace cc
             bool SyncWithNode();
             void UpdateLayout(const FlowchartEditor &editor, const ScreenTransform &transform);
             void Render(const FlowchartEditor &editor, const ScreenTransform &transform,
-                        bool highlightInputPin = false, int highlightOutputPort = -1,
+                        int highlightedInput = -1, int highlightedOutput = -1,
                         bool hovered = false) const;
             // Call before Render, which covers everything but the outer edge.
             void DrawRunningOutline(sf::RenderTarget &target) const;
+
+        private:
+            // The pins along one edge, copied from the node's definition by UpdateLayout.
+            struct PinRow
+            {
+                std::vector<std::string> labels{std::string{}}; // one entry per pin
+                float spacing = 0.f;
+            };
+
+            PinRow inputs_;
+            PinRow outputs_;
+            float outputLabelHeight_ = 0.f;
+
+            const PinRow &Row(PinSide side) const { return side == PinSide::Input ? inputs_ : outputs_; }
+            std::string GetTitle(const FlowchartEditor &editor) const;
         };
 
         struct NodeEditorDefinition
@@ -184,8 +206,9 @@ namespace cc
             std::string id;
             std::string paletteLabel;
             sf::Color color{120, 125, 135};
-            bool hasInput = true;
-            // One label per output, left to right. "" draws no label; an empty list means no outputs.
+            // One label per pin, left to right. An empty list means no pins on that side.
+            // Output labels are drawn unless "". Input labels aren't used yet.
+            std::vector<std::string> inputs{std::string{}};
             std::vector<std::string> outputs{std::string{}};
 
             std::function<bool(const FlowchartNode &)> matches;
@@ -215,9 +238,11 @@ namespace cc
         void BeginPlacement(std::unique_ptr<FlowchartNode> node);
 
         std::function<Human *(uint64_t)> findHuman;
+        // Called once each time the editor closes. This is the only time edits are sent out.
+        std::function<void(FlowchartChange)> onClose;
 
     private:
-        struct OutputPin
+        struct Pin
         {
             int node = -1;
             int port = 0;
@@ -225,10 +250,8 @@ namespace cc
 
         struct PendingConnection
         {
-            int outputNodeIndex = -1;
-            int outputPort = 0;
+            Pin source; // an output pin
             std::vector<sf::Vector2f> bendPoints;
-            RoutedConnection routed;
             bool draggedAwayFromPin = false;
         };
 
@@ -253,8 +276,9 @@ namespace cc
         void FinishPlacement();
         void ResetInteraction();
         void MarkEdited();
+        FlowchartChange BuildFlowchartChange() const;
+        bool IsDragging() const { return draggedNode || draggedBend || pendingConnection; }
 
-        bool flowchartDirty = false;
         bool routesDirty = false;
         uint64_t targetHumanId = 0;
         Flowchart workingFlowchart;
@@ -264,37 +288,40 @@ namespace cc
         FlowchartNode *draggedNode = nullptr;
         sf::Vector2f dragOffset{0.f, 0.f};
 
+        std::optional<FlowchartTarget> draggedBend; // always of kind Bend
         std::optional<PendingConnection> pendingConnection;
-        std::optional<int> hoveredInputNodeIndex;
-        std::optional<OutputPin> hoveredOutputPin;
+        std::optional<Pin> hoveredInputPin;
+        std::optional<Pin> hoveredOutputPin;
 
         Camera camera;
         sf::RenderTarget *renderTarget = nullptr;
 
         static std::vector<NodeEditorDefinition> &GetNodeDefinitions();
         const NodeEditorDefinition *FindNodeDefinition(const FlowchartNode &node) const;
+        const std::vector<std::string> &GetPinLabels(const FlowchartNode &node, PinSide side) const;
         sf::Color GetNodeColor(const FlowchartNode &node) const;
 
         ScreenTransform ComputeScreenTransform() const;
         sf::Vector2f ScreenToWorld(sf::Vector2i screenPos);
         void SyncNodeLayouts();
+        void LayoutNodes(const ScreenTransform &transform);
         void EnsureRoutesUpdated();
         void SeparateOverlappingRoutes();
 
         int FindNodeIndexAt(sf::Vector2f worldPos) const;
-        int FindInputPinNodeAt(sf::Vector2f worldPos) const;
-        std::optional<OutputPin> FindOutputPinAt(sf::Vector2f worldPos) const;
+        std::optional<Pin> FindPinAt(PinSide side, sf::Vector2f worldPos) const;
         void UpdateHoverStates(sf::Vector2f mouseWorldPos);
 
         RoutedConnection BuildRoutedConnection(sf::Vector2f startPin,
                                                const std::vector<sf::Vector2f> &userBends,
                                                sf::Vector2f endPoint,
                                                bool endIsInputPin) const;
-        void CommitConnection(int outputNodeIndex, int outputPort, int inputNodeIndex, std::vector<sf::Vector2f> bendPoints);
+        void CommitConnection(Pin source, Pin destination, std::vector<sf::Vector2f> bendPoints);
 
         void UpdateConnectionCreation(InputState &inputState, bool &mouseCaptured);
         void UpdateNodeDrag(InputState &inputState, bool &mouseCaptured);
-        void UpdateConnectionClick(InputState &inputState, bool &mouseCaptured);
+        void UpdateBendDrag(InputState &inputState, bool &mouseCaptured);
+        void FinishBendDrag();
 
         void DrawGrid(const ScreenTransform &transform);
         void DrawRoutedConnection(const RoutedConnection &routed, sf::Color color, float thickness,
@@ -312,15 +339,12 @@ namespace cc
         ~FlowchartEditor();
 
         void OpenForHuman(Human *human);
-        void Hide();
+        void Hide(); // closes the editor, calling onClose if it was open
         // Returns true when the editor captured keyboard or mouse input.
         bool Update(double dt, InputState &inputState);
         void Render(InputState &inputState);
 
         ParamSlot *FindSlotAt(sf::Vector2f worldPos, std::optional<ValueType> requiredType = std::nullopt);
         const ParamSlot *FindSlotAt(sf::Vector2f worldPos, std::optional<ValueType> requiredType = std::nullopt) const;
-
-        bool ConsumeFlowchartDirty();
-        FlowchartChange BuildFlowchartChange() const;
     };
 }

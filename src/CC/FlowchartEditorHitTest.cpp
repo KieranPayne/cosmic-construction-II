@@ -9,7 +9,7 @@ namespace cc
 
     namespace
     {
-        constexpr float BEND_HIT_RADIUS = USER_BEND_RADIUS + 3.f;
+        constexpr float BEND_HIT_RADIUS = USER_BEND_SIZE * 0.5f + 3.f;
 
         float DistancePointToSegment(sf::Vector2f point, sf::Vector2f a, sf::Vector2f b)
         {
@@ -30,11 +30,11 @@ namespace cc
         target.worldPosition = worldPos;
 
         int node = FindNodeIndexAt(worldPos);
-        if (node < 0)
-            node = FindInputPinNodeAt(worldPos);
-        if (node < 0)
+        for (const PinSide side : {PinSide::Input, PinSide::Output})
         {
-            if (const std::optional<OutputPin> pin = FindOutputPinAt(worldPos))
+            if (node >= 0)
+                break;
+            if (const std::optional<Pin> pin = FindPinAt(side, worldPos))
                 node = pin->node;
         }
         if (node >= 0)
@@ -91,7 +91,7 @@ namespace cc
             if (fromIdx >= nodeCount || toIdx >= nodeCount || !editorNodes[fromIdx].node || !editorNodes[toIdx].node)
                 continue;
 
-            sf::Vector2f prevPoint = editorNodes[fromIdx].GetOutputPinPosition(connection->outputPort);
+            sf::Vector2f prevPoint = editorNodes[fromIdx].GetPinPosition(PinSide::Output, connection->outputPort);
             auto consider = [&](sf::Vector2f nextPoint, std::size_t userSegment)
             {
                 const float distance = DistancePointToSegment(worldPos, prevPoint, nextPoint);
@@ -109,7 +109,7 @@ namespace cc
                 const bool endsAtBend = wp.kind == BendKind::User && wp.userSegmentIndex > 0;
                 consider(wp.position, endsAtBend ? wp.userSegmentIndex - 1 : wp.userSegmentIndex);
             }
-            consider(editorNodes[toIdx].GetInputPinPosition(), connection->bendPoints.size());
+            consider(editorNodes[toIdx].GetPinPosition(PinSide::Input, connection->inputPort), connection->bendPoints.size());
         }
 
         return best;

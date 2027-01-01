@@ -9,7 +9,6 @@ namespace cc
 
     void FlowchartEditor::MarkEdited()
     {
-        flowchartDirty = true;
         routesDirty = true;
         hoverTarget = {}; // its indices may no longer be valid
         SyncNodeLayouts();
@@ -23,8 +22,9 @@ namespace cc
         placingNode.reset();
         draggedNode = nullptr;
         dragOffset = {0.f, 0.f};
+        draggedBend.reset();
         pendingConnection.reset();
-        hoveredInputNodeIndex.reset();
+        hoveredInputPin.reset();
         hoveredOutputPin.reset();
     }
 

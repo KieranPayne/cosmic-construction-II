@@ -240,9 +240,9 @@ namespace cc
             }
 
             routedConnections[i] = BuildRoutedConnection(
-                editorNodes[fromIdx].GetOutputPinPosition(connection->outputPort),
+                editorNodes[fromIdx].GetPinPosition(PinSide::Output, connection->outputPort),
                 connection->bendPoints,
-                editorNodes[toIdx].GetInputPinPosition(),
+                editorNodes[toIdx].GetPinPosition(PinSide::Input, connection->inputPort),
                 true);
         }
 

@@ -1,5 +1,4 @@
 // Moves wires that would run along the same line into parallel lanes.
-// Wires with the same source or the same destination are left merged.
 #include "FlowchartEditorInternal.hpp"
 
 #include <algorithm>
@@ -26,8 +25,6 @@ namespace cc
         struct Path
         {
             std::size_t connection = 0;
-            int source = -1;
-            int destination = -1;
             std::vector<sf::Vector2f> points; // output pin, waypoints, input pin
             std::vector<bool> isUserBend;
         };
@@ -97,30 +94,15 @@ namespace cc
                    std::min(a.high, b.high) - std::max(a.low, b.low) > 1.f;
         }
 
-        bool MayMerge(const Path &a, const Path &b)
-        {
-            // return a.source == b.source || a.destination == b.destination;
-            return false;
-        }
-
-        int ChooseLane(const Run &run, const std::vector<Run> &runs, const std::vector<Path> &paths)
+        int ChooseLane(const Run &run, const std::vector<Run> &runs)
         {
             auto isFree = [&](int lane)
             {
                 return std::none_of(runs.begin(), runs.end(), [&](const Run &other)
-                                    { return other.placed && other.lane == lane && Overlaps(run, other) &&
-                                             !MayMerge(paths[run.path], paths[other.path]); });
+                                    { return other.placed && other.lane == lane && Overlaps(run, other); });
             };
 
-            // Join a wire we may merge with, if there is one.
-            for (const Run &other : runs)
-            {
-                if (other.placed && Overlaps(run, other) &&
-                    MayMerge(paths[run.path], paths[other.path]) && isFree(other.lane))
-                    return other.lane;
-            }
-
-            // Otherwise try 0, +1, -1, +2, -2 ...
+            // Try 0, +1, -1, +2, -2 ...
             for (int step = 0; step <= MAX_LANE * 2; ++step)
             {
                 const int lane = step % 2 == 1 ? (step + 1) / 2 : -(step / 2);
@@ -143,16 +125,16 @@ namespace cc
                 continue;
 
             const FlowchartConnection &connection = *workingFlowchart.connections[i];
-            Path path{i, connection.outputIndex, connection.inputIndex, {}, {}};
+            Path path{i, {}, {}};
 
-            path.points.push_back(editorNodes[path.source].GetOutputPinPosition(connection.outputPort));
+            path.points.push_back(editorNodes[connection.outputIndex].GetPinPosition(PinSide::Output, connection.outputPort));
             path.isUserBend.push_back(false);
             for (const Waypoint &waypoint : waypoints)
             {
                 path.points.push_back(waypoint.position);
                 path.isUserBend.push_back(waypoint.kind == BendKind::User);
             }
-            path.points.push_back(editorNodes[path.destination].GetInputPinPosition());
+            path.points.push_back(editorNodes[connection.inputIndex].GetPinPosition(PinSide::Input, connection.inputPort));
             path.isUserBend.push_back(false);
 
             AppendRuns(path, paths.size(), runs);
@@ -163,7 +145,7 @@ namespace cc
         {
             if (run.placed)
                 continue;
-            run.lane = ChooseLane(run, runs, paths);
+            run.lane = ChooseLane(run, runs);
             run.placed = true;
         }
 

@@ -197,9 +197,7 @@ namespace cc
         {
             for (ParamSlot &arg : binding.argumentSlots)
             {
-                const WidgetCapture cap = arg.UpdatePriorityOverlays(inputState, handled);
-                total.keyboard = total.keyboard || cap.keyboard;
-                total.mouse = total.mouse || cap.mouse;
+                total |= arg.UpdatePriorityOverlays(inputState, handled);
             }
             return total;
         }
@@ -208,29 +206,32 @@ namespace cc
         {
             for (ParamSlot &child : subSlots)
             {
-                const WidgetCapture cap = child.UpdatePriorityOverlays(inputState, handled);
-                total.keyboard = total.keyboard || cap.keyboard;
-                total.mouse = total.mouse || cap.mouse;
+                total |= child.UpdatePriorityOverlays(inputState, handled);
             }
             return total;
         }
 
         if (auto *dropdown = std::get_if<Dropdown>(&widget_); dropdown && dropdown->IsOpen())
         {
-            const int prevIndex = dropdown->GetSelectedIndex();
-            const Dropdown::Capture cap = dropdown->Update(inputState);
-            if (dropdown->GetSelectedIndex() != prevIndex)
-            {
-                WriteIntToTarget(std::max(0, dropdown->GetSelectedIndex()));
-                MarkDirty();
-            }
-            if (cap.mouse)
-                inputState.mouseIsBlocked = true;
             handled.push_back(this);
-            return {cap.keyboard, cap.mouse};
+            return UpdateDropdown(*dropdown, inputState);
         }
 
         return total;
+    }
+
+    FlowchartEditor::WidgetCapture FlowchartEditor::ParamSlot::UpdateDropdown(Dropdown &dropdown, InputState &inputState)
+    {
+        const int prevIndex = dropdown.GetSelectedIndex();
+        const Dropdown::Capture cap = dropdown.Update(inputState);
+        if (dropdown.GetSelectedIndex() != prevIndex)
+        {
+            WriteIntToTarget(std::max(0, dropdown.GetSelectedIndex()));
+            MarkDirty();
+        }
+        if (cap.mouse)
+            inputState.mouseIsBlocked = true;
+        return {cap.keyboard, cap.mouse};
     }
 
     FlowchartEditor::WidgetCapture FlowchartEditor::ParamSlot::UpdateRemainingWidgets(
@@ -242,9 +243,7 @@ namespace cc
         {
             for (ParamSlot &arg : binding.argumentSlots)
             {
-                const WidgetCapture cap = arg.UpdateRemainingWidgets(inputState, handled);
-                total.keyboard = total.keyboard || cap.keyboard;
-                total.mouse = total.mouse || cap.mouse;
+                total |= arg.UpdateRemainingWidgets(inputState, handled);
             }
             return total;
         }
@@ -253,9 +252,7 @@ namespace cc
         {
             for (ParamSlot &child : subSlots)
             {
-                const WidgetCapture cap = child.UpdateRemainingWidgets(inputState, handled);
-                total.keyboard = total.keyboard || cap.keyboard;
-                total.mouse = total.mouse || cap.mouse;
+                total |= child.UpdateRemainingWidgets(inputState, handled);
             }
             return total;
         }
@@ -278,18 +275,7 @@ namespace cc
         }
 
         if (auto *dropdown = std::get_if<Dropdown>(&widget_))
-        {
-            const int prevIndex = dropdown->GetSelectedIndex();
-            const Dropdown::Capture cap = dropdown->Update(inputState);
-            if (dropdown->GetSelectedIndex() != prevIndex)
-            {
-                WriteIntToTarget(std::max(0, dropdown->GetSelectedIndex()));
-                MarkDirty();
-            }
-            if (cap.mouse)
-                inputState.mouseIsBlocked = true;
-            return {cap.keyboard, cap.mouse};
-        }
+            return UpdateDropdown(*dropdown, inputState);
 
         if (auto *input = std::get_if<TextInput>(&widget_))
         {
@@ -332,8 +318,6 @@ namespace cc
         if (HasBoundValue())
         {
             const sf::Vector2f pixelSize = screenSize_;
-            // const sf::Vector2f brScreen(target.mapCoordsToPixel(bounds.position + bounds.size));
-            // const sf::Vector2f pixelSize = brScreen - screenPos_;
 
             sf::RectangleShape pill(pixelSize);
             pill.setPosition(screenPos_);
@@ -374,8 +358,6 @@ namespace cc
 
         if (dropHighlighted_)
         {
-            // const sf::Vector2f brScreen(target.mapCoordsToPixel(bounds.position + bounds.size));
-            // sf::RectangleShape ring(brScreen - screenPos_);
             sf::RectangleShape ring(screenSize_);
             ring.setPosition(screenPos_);
             ring.setFillColor(sf::Color::Transparent);

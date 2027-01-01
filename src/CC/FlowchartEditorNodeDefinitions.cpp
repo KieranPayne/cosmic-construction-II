@@ -70,7 +70,7 @@ namespace cc
             start.id = "start";
             start.paletteLabel = "Start";
             start.color = sf::Color(56, 168, 86);
-            start.hasInput = false;
+            start.inputs.clear();
             start.matches = [](const FlowchartNode &node)
             { return node.type == FlowchartNodeType::START; };
             start.getDisplayName = [](const FlowchartNode &)
@@ -146,6 +146,16 @@ namespace cc
                          [&node](const NodeEditorDefinition &definition)
                          { return definition.matches(node); });
         return it == definitions.rend() ? nullptr : &*it;
+    }
+
+    const std::vector<std::string> &FlowchartEditor::GetPinLabels(const FlowchartNode &node, PinSide side) const
+    {
+        static const std::vector<std::string> singleUnlabelled{std::string{}};
+
+        const auto *definition = FindNodeDefinition(node);
+        if (!definition)
+            return singleUnlabelled;
+        return side == PinSide::Input ? definition->inputs : definition->outputs;
     }
 
     sf::Color FlowchartEditor::GetNodeColor(const FlowchartNode &node) const
