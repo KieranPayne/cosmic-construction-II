@@ -1,12 +1,21 @@
 #pragma once
 #include "Action.hpp"
+#include "FlowchartParam.hpp"
 
 namespace cc
 {
     struct ActionDestroyTileParams
     {
         //set to 4 to keep whatever the current direction of the human is
-        int direction = 0;
+        Param<int> direction = 0;
+
+        std::vector<ParamDescriptor> GetParamDescriptors()
+        {
+            return {
+                ParamDescriptor::Direction("Dir", ParamDescriptor::IntTarget::From(direction)),
+            };
+        }
+
         void Serialize(Serializer& s)
         {
             s.field("direction",direction);

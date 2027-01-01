@@ -3,32 +3,70 @@
 
 namespace cc
 {
-    Action *FlowchartAction::CreateConfiguredAction() const
+    std::vector<ParamDescriptor> FlowchartAction::GetParamDescriptors()
+    {
+        return std::visit(
+            [](auto &params) -> std::vector<ParamDescriptor>
+            {
+                using T = std::decay_t<decltype(params)>;
+                if constexpr (std::is_same_v<T, std::monostate>)
+                    return {};
+                else
+                    return params.GetParamDescriptors();
+            },
+            actionParams);
+    }
+
+    Action *FlowchartAction::CreateConfiguredAction(Human *human) const
     {
         Action *action = Action::CreateActionFromType(actionType);
         if (!action)
             return nullptr;
 
+        const FlowchartEvalContext ctx{human};
+
         switch (actionType)
         {
         case ActionType::DESTROY_TILE:
             if (const auto *p = std::get_if<ActionDestroyTileParams>(&actionParams))
-                static_cast<ActionDestroyTile *>(action)->SetParams(*p);
+            {
+                ActionDestroyTileParams resolved;
+                resolved.direction = p->direction.Evaluate(ctx);
+                static_cast<ActionDestroyTile *>(action)->SetParams(resolved);
+            }
             break;
 
         case ActionType::PATHFIND:
             if (const auto *p = std::get_if<ActionPathfindParams>(&actionParams))
-                static_cast<ActionPathfind *>(action)->SetParams(*p);
+            {
+                ActionPathfindParams resolved;
+                resolved.goalIsPosition = p->goalIsPosition.Evaluate(ctx);
+                resolved.goalPos = p->goalPos.Evaluate(ctx);
+                resolved.goalType = p->goalType.Evaluate(ctx);
+                static_cast<ActionPathfind *>(action)->SetParams(resolved);
+            }
             break;
 
         case ActionType::PICK_UP_ITEM:
             if (const auto *p = std::get_if<ActionPickUpItemParams>(&actionParams))
-                static_cast<ActionPickUpItem *>(action)->SetParams(*p);
+            {
+                ActionPickUpItemParams resolved;
+                resolved.type = p->type.Evaluate(ctx);
+                resolved.pickUpInFront = p->pickUpInFront.Evaluate(ctx);
+                resolved.direction = p->direction.Evaluate(ctx);
+                static_cast<ActionPickUpItem *>(action)->SetParams(resolved);
+            }
             break;
+
         case ActionType::WAIT:
             if (const auto *p = std::get_if<ActionWaitParams>(&actionParams))
-                static_cast<ActionWait *>(action)->SetParams(*p);
+            {
+                ActionWaitParams resolved;
+                resolved.ticks = p->ticks.Evaluate(ctx);
+                static_cast<ActionWait *>(action)->SetParams(resolved);
+            }
             break;
+
         case ActionType::NONE:
         default:
             break;
@@ -41,7 +79,7 @@ namespace cc
     {
         if (!started)
         {
-            Action *action = CreateConfiguredAction();
+            Action *action = CreateConfiguredAction(human);
             if (!action)
             {
                 finished = true;

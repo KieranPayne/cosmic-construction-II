@@ -2,7 +2,10 @@
 #include "State.hpp"
 #include "MacroRunner.hpp"
 #include "CC/Server.hpp"
+#include <RmlUi/Core/Context.h>
 
+/// The main RmlUi context for UI documents.
+extern Rml::Context *rmlContext;
 /// The program's window. The only one, hence a unique_ptr.
 extern std::unique_ptr<sf::RenderWindow> window;
 

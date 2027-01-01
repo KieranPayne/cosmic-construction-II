@@ -1,6 +1,7 @@
 #pragma once
 #include "../PCH.hpp"
 #include "Serializer.hpp"
+#include "FlowchartParam.hpp"
 
 namespace cc
 {
@@ -23,6 +24,7 @@ namespace cc
     class FlowchartNode
     {
     public:
+        int id = 0;
         static FlowchartNode* CreateFlowchartNodeFromType(FlowchartNodeType type);
 
         FlowchartNodeType type = FlowchartNodeType::NONE;
@@ -33,6 +35,11 @@ namespace cc
 
         FlowchartNode() = default;
         virtual ~FlowchartNode() = default;
+
+        virtual std::vector<ParamDescriptor> GetParamDescriptors()
+        {
+            return {};
+        }
 
         virtual void Reset()
         {
@@ -46,8 +53,13 @@ namespace cc
             s.field("name", name);
             s.field("finished", finished);
             s.field("position",position);
+            s.field("id",id);
         }
 
         virtual void Tick(Human* human) {}
+
+        // Asked once the node has finished: should a signal leave through this output?
+        // Branching nodes override this, e.g. an If node returns true for only one of its two outputs.
+        virtual bool FiresOutput(int port) const { return true; }
     };
 }

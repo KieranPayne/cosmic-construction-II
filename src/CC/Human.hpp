@@ -15,6 +15,7 @@ namespace cc
         Flowchart flowchart;
         uint8_t direction = 0;
         Inventory inventory;
+        std::unordered_map<std::string, FlowchartVarValue> variables;
         /// @brief Creates a human entity.
         Human();
 

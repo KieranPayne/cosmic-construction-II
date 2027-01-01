@@ -1,0 +1,13 @@
+<rml>
+<head>
+	<title>Flowchart Editor</title>
+	<link type="text/rcss" href="flowchart_editor.rcss"/>
+</head>
+<body>
+	<div id="fc_bg" class="fc-bg"></div>
+	<div id="fc_connections" class="fc-layer"></div>
+	<div id="fc_preview" class="fc-layer"></div>
+	<div id="fc_nodes" class="fc-layer"></div>
+	<div id="fc_ghost" class="fc-layer"></div>
+</body>
+</rml>

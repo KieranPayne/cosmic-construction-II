@@ -12,12 +12,39 @@ endif()
 
 include(FetchContent)
 set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
+
+# --- SFML ---
 FetchContent_Declare(SFML
     URL https://github.com/SFML/SFML/archive/refs/tags/3.0.1.tar.gz
     EXCLUDE_FROM_ALL
     SYSTEM
 )
 FetchContent_MakeAvailable(SFML)
+
+# --- RmlUi ---
+# Configure RmlUi options BEFORE FetchContent_MakeAvailable
+set(RMLUI_SAMPLES OFF CACHE BOOL "" FORCE)
+set(RMLUI_TESTS OFF CACHE BOOL "" FORCE)
+set(RMLUI_FONT_ENGINE "freetype" CACHE STRING "" FORCE) # Or "none" if you write a custom font engine
+
+FetchContent_Declare(RmlUi
+    GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
+    GIT_TAG 6.3 # Check RmlUi releases for the latest tag if needed
+    GIT_SHALLOW TRUE
+    EXCLUDE_FROM_ALL
+    SYSTEM
+)
+FetchContent_MakeAvailable(RmlUi)
+
+FetchContent_MakeAvailable(RmlUi)
+
+# Fix missing <cstdint> include in RmlUi 6.0's bundled robin_hood.h on GCC 15+
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(rmlui_core PRIVATE -include cstdint)
+    if(TARGET rmlui_debugger)
+        target_compile_options(rmlui_debugger PRIVATE -include cstdint)
+    endif()
+endif()
 
 # Only glob .cpp files; re-run CMake manually when adding new source files
 file(GLOB_RECURSE SOURCES "src/*.cpp")
@@ -35,6 +62,8 @@ target_precompile_headers(CCII PRIVATE
     src/json.hpp
 )
 
+file(GLOB RMLUI_BACKEND_SOURCES "src/RmlUi_Backend/*.cpp")
+set_source_files_properties(${RMLUI_BACKEND_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # Exclude third-party ImGui .cpp files from using the precompiled header
 file(GLOB IMGUI_SOURCES "src/imgui/*.cpp")
 set_source_files_properties(${IMGUI_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
@@ -45,7 +74,12 @@ target_link_libraries(CCII PRIVATE
     SFML::System
     SFML::Audio
     SFML::Network
+    RmlUi::Core
+    RmlUi::Debugger # Optional: remove if you don't want the built-in visual debugger
 )
+
+# If RmlUi is built statically, define RMLUI_STATIC_LIB so headers don't expect DLL imports
+target_compile_definitions(CCII PRIVATE RMLUI_STATIC_LIB)
 
 # Use lld for faster linking if your toolchain supports it
 include(CheckLinkerFlag)

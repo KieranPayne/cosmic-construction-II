@@ -1,13 +1,26 @@
 #pragma once
 #include "Action.hpp"
 #include "Tile.hpp"
+#include "FlowchartParam.hpp"
 namespace cc
 {
     struct ActionPathfindParams
     {
-        bool goalIsPosition = true;
-        sf::Vector2i goalPos = {0,0};
-        uint16_t goalType = 0;
+        Param<bool> goalIsPosition = true;
+        Param<sf::Vector2i> goalPos = sf::Vector2i{0,0};
+        Param<uint16_t> goalType = 0;
+
+        std::vector<ParamDescriptor> GetParamDescriptors()
+        {
+            std::vector<ParamDescriptor> params;
+            params.push_back(ParamDescriptor::Bool("Use Pos", goalIsPosition));
+            if (goalIsPosition.literal)
+                params.push_back(ParamDescriptor::Coordinate("", goalPos));
+            else
+                params.push_back(ParamDescriptor::Int("Tile ID", ParamDescriptor::IntTarget::From(goalType)));
+            return params;
+        }
+
         void Serialize(Serializer& s)
         {
             s.field("goalIsPosition",goalIsPosition);

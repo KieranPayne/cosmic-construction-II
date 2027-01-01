@@ -82,21 +82,23 @@ namespace cc
                 client->OnKnowledgeDatabaseUpdated();
             }
         }
-        if (bundle.flowchartsChanged.size() > 0)
+        if (!bundle.flowchartsChanged.empty())
         {
-            for (int i = 0; i < planet->entities.size(); i ++)
+            for (auto &entity : planet->entities)
             {
-                for (int j = 0; j < bundle.flowchartsChanged.size(); j ++)
+                if (!entity || entity->type != Entity::HUMAN)
+                    continue;
+
+                for (auto &change : bundle.flowchartsChanged)
                 {
-                    if (planet->entities[i]->id == bundle.flowchartsChanged[j].humanId)
+                    if (entity->id == change.humanId)
                     {
-                        ((Human*)planet->entities[i].get())->flowchart = std::move(bundle.flowchartsChanged[j].flowchart);
+                        static_cast<Human *>(entity.get())->flowchart.ApplyEdit(change.flowchart);
                     }
                 }
             }
         }
         GenerateChunksInView(&bundle.playerData);
-
     }
 
     void World::GenerateStateCheck(sf::Packet &packet)
@@ -136,9 +138,9 @@ namespace cc
             }
             p->generator.AppendToPacket(packet);
             std::string rngState;
-			std::ostringstream oss;
-			oss << p->rng;
-			rngState = oss.str();
+            std::ostringstream oss;
+            oss << p->rng;
+            rngState = oss.str();
             packet << rngState;
         }
         Serializer s(Serializer::Mode::WRITE, Serializer::Format::BINARY);
@@ -191,7 +193,7 @@ namespace cc
             std::string rngState;
             packet >> rngState;
             std::istringstream iss(rngState);
-			iss >> planets[i]->rng;
+            iss >> planets[i]->rng;
         }
         // players currently on the server, including this one
         auto playerData = ReadBytesFromPacket(packet);
@@ -251,9 +253,9 @@ namespace cc
         {
             planets.push_back(std::make_unique<Planet>());
             planets.back()->world = this;
-        } 
+        }
         s.field("seed", seed);
-        s.field("nextEntityId",nextEntityId);
+        s.field("nextEntityId", nextEntityId);
         SetSeed(seed);
     }
     void World::GenerateChunksInView(PlayerData *player)
