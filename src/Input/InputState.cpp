@@ -1,7 +1,7 @@
 #include "InputState.hpp"
 #include "../json.hpp"
 #include "../imgui/imgui.h"
-#include "../Main.hpp"
+#include "../Core/Main.hpp"
 InputState::InputState()
 {
 	keysPressed = {};

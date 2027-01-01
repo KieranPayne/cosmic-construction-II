@@ -58,7 +58,7 @@ target_compile_definitions(CCII PRIVATE IMGUI_DEFINE_MATH_OPERATORS)
 
 # Precompile your shared headers for game source files
 target_precompile_headers(CCII PRIVATE
-    src/PCH.hpp
+    src/Core/PCH.hpp
     src/json.hpp
 )
 

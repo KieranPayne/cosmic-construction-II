@@ -1,5 +1,5 @@
 #include "Input.hpp"
-#include "../Main.hpp"
+#include "../Core/Main.hpp"
 #include "../imgui/imgui-SFML.h"
 #include "../imgui/imgui.h"
 #include "../RmlUi_Backend/RmlUi_Platform_SFML.h" // adjust path as needed
