@@ -116,7 +116,12 @@ namespace cc
     // Node Definitions
     // -------------------------------------------------------------------------
 
-    std::vector<FlowchartEditor::NodeEditorDefinition> &FlowchartEditor::GetNodeDefinitions()
+    const std::vector<FlowchartEditor::NodeEditorDefinition> &FlowchartEditor::GetNodeDefinitions()
+    {
+        return MutableNodeDefinitions();
+    }
+
+    std::vector<FlowchartEditor::NodeEditorDefinition> &FlowchartEditor::MutableNodeDefinitions()
     {
         static std::vector<NodeEditorDefinition> definitions = CreateBuiltInNodeDefinitions();
         return definitions;
@@ -127,7 +132,7 @@ namespace cc
         if (definition.id.empty() || !definition.matches || !definition.create || !definition.clone)
             throw std::invalid_argument("A node editor definition needs an id, matches, create and clone callbacks.");
 
-        auto &definitions = GetNodeDefinitions();
+        auto &definitions = MutableNodeDefinitions();
         const bool duplicate =
             std::any_of(definitions.begin(), definitions.end(),
                         [&definition](const NodeEditorDefinition &existing)

@@ -1,4 +1,6 @@
 #include "FlowchartEditorInternal.hpp"
+#include "FlowchartAddNodeTab.hpp"
+#include "FlowchartHelloTab.hpp"
 
 #include <set>
 #include <utility>
@@ -33,7 +35,11 @@ namespace cc
     // Lifecycle
     // -------------------------------------------------------------------------
 
-    FlowchartEditor::FlowchartEditor(sf::RenderTarget *renderTarget) : renderTarget(renderTarget) {}
+    FlowchartEditor::FlowchartEditor(sf::RenderTarget *renderTarget) : renderTarget(renderTarget)
+    {
+        AddPanelTab(std::make_unique<FlowchartAddNodeTab>());
+        AddPanelTab(std::make_unique<FlowchartHelloTab>());
+    }
 
     FlowchartEditor::~FlowchartEditor() = default;
 
@@ -149,6 +155,15 @@ namespace cc
             for (auto &slot : editorNode.paramSlots)
                 accumulate(slot.UpdatePriorityOverlays(inputState, handledSlots));
         }
+
+        // The side panel covers the nodes, but sits under open dropdowns.
+        if (renderTarget && sidePanel.Update(inputState, *this, sf::Vector2f(renderTarget->getSize())))
+        {
+            mouseCaptured = true;
+            mouseGuard.Block();
+        }
+        if (placingNode) // a node was just dragged out of the panel
+            return true;
 
         // 2. Update all remaining parameter controls recursively.
         for (auto &editorNode : editorNodes)

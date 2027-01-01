@@ -136,6 +136,43 @@ namespace cc::flowchart_editor_detail
         inline constexpr sf::Color CONNECTION_BORDER_COLOR(20, 22, 28); // best matched to the background
         inline constexpr float LANE_SPACING = CONNECTION_THICKNESS + CONNECTION_BORDER * 2.f;
 
+        // Side panel, in screen pixels
+        inline constexpr sf::Color PANEL_COLOR(44, 48, 58);
+        inline constexpr sf::Color PANEL_INACTIVE_TAB_COLOR(30, 33, 40);
+        inline constexpr sf::Color PANEL_TEXT_COLOR(230, 233, 240);
+        inline constexpr sf::Color PANEL_EDGE_COLOR(20, 22, 28);
+        inline constexpr sf::Color PANEL_EDGE_ACTIVE_COLOR(255, 222, 95);
+        inline constexpr float PANEL_MIN_WIDTH = 160.f;
+        inline constexpr float PANEL_EDGE_WIDTH = 3.f;
+        inline constexpr float PANEL_EDGE_GRAB = 5.f; // how close to the edge starts a resize
+        inline constexpr float PANEL_TAB_HEIGHT = 32.f;
+        inline constexpr float PANEL_PADDING = 10.f;
+        inline constexpr float PANEL_BUTTON_HEIGHT = 34.f;
+        inline constexpr float PANEL_BUTTON_GAP = 8.f;
+        inline constexpr unsigned int PANEL_FONT_SIZE = 15;
+
+        inline void DrawRect(sf::RenderTarget &target, sf::FloatRect rect, sf::Color color,
+                             float outlineThickness = 0.f, sf::Color outlineColor = sf::Color::Transparent)
+        {
+            sf::RectangleShape shape(rect.size);
+            shape.setPosition(rect.position);
+            shape.setFillColor(color);
+            shape.setOutlineThickness(outlineThickness);
+            shape.setOutlineColor(outlineColor);
+            target.draw(shape);
+        }
+
+        inline void DrawCenteredText(sf::RenderTarget &target, const std::string &string, sf::FloatRect rect,
+                                     sf::Color color)
+        {
+            sf::Text text(defaultFont, string, PANEL_FONT_SIZE);
+            text.setFillColor(color);
+            const sf::FloatRect bounds = text.getLocalBounds();
+            const sf::Vector2f offset = rect.position + rect.size * 0.5f - bounds.position - bounds.size * 0.5f;
+            text.setPosition({std::round(offset.x), std::round(offset.y)}); // whole pixels stay sharp
+            target.draw(text);
+        }
+
         // -------------------------------------------------------------------------
         // Theme: shared by the parameter widgets and the context menu
         // -------------------------------------------------------------------------

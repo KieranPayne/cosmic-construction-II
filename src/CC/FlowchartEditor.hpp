@@ -22,6 +22,7 @@
 #include "Dropdown.hpp"
 #include "ContextMenu.hpp"
 #include "FlowchartTarget.hpp"
+#include "FlowchartSidePanel.hpp"
 
 namespace cc
 {
@@ -218,6 +219,11 @@ namespace cc
         };
 
         static void RegisterNodeDefinition(NodeEditorDefinition definition);
+        static const std::vector<NodeEditorDefinition> &GetNodeDefinitions();
+
+        void AddPanelTab(std::unique_ptr<FlowchartPanelTab> tab) { sidePanel.AddTab(std::move(tab)); }
+        // Starts dragging a new node; it is placed where the mouse button is released.
+        void BeginNodeCreation(const NodeEditorDefinition &definition, sf::Vector2f screenPos);
 
         // One entry in the right-click menu.
         struct ContextAction
@@ -267,6 +273,8 @@ namespace cc
         const FlowchartTarget &HighlightedTarget() const { return contextMenu.IsOpen() ? menuTarget : hoverTarget; }
         std::unique_ptr<FlowchartNode> placingNode;
         std::optional<EditorNode> placingPreview;
+        bool placeOnRelease = false; // dragged from the panel, rather than placed with a click
+        FlowchartSidePanel sidePanel;
 
         static std::vector<ContextAction> &GetContextActions();
         void OpenContextMenu(const FlowchartTarget &target, sf::Vector2f screenPos);
@@ -277,7 +285,7 @@ namespace cc
         void ResetInteraction();
         void MarkEdited();
         FlowchartChange BuildFlowchartChange() const;
-        bool IsDragging() const { return draggedNode || draggedBend || pendingConnection; }
+        bool IsDragging() const { return draggedNode || draggedBend || pendingConnection || sidePanel.IsResizing(); }
 
         bool routesDirty = false;
         uint64_t targetHumanId = 0;
@@ -296,7 +304,7 @@ namespace cc
         Camera camera;
         sf::RenderTarget *renderTarget = nullptr;
 
-        static std::vector<NodeEditorDefinition> &GetNodeDefinitions();
+        static std::vector<NodeEditorDefinition> &MutableNodeDefinitions();
         const NodeEditorDefinition *FindNodeDefinition(const FlowchartNode &node) const;
         const std::vector<std::string> &GetPinLabels(const FlowchartNode &node, PinSide side) const;
         sf::Color GetNodeColor(const FlowchartNode &node) const;

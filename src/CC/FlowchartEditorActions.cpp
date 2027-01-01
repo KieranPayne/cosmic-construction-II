@@ -20,6 +20,8 @@ namespace cc
         hoverTarget = {};
         placingPreview.reset();
         placingNode.reset();
+        placeOnRelease = false;
+        sidePanel.StopResizing();
         draggedNode = nullptr;
         dragOffset = {0.f, 0.f};
         draggedBend.reset();
@@ -106,6 +108,17 @@ namespace cc
         placingPreview->RebuildSlots();
     }
 
+    void FlowchartEditor::BeginNodeCreation(const NodeEditorDefinition &definition, sf::Vector2f screenPos)
+    {
+        if (!renderTarget)
+            return;
+
+        std::unique_ptr<FlowchartNode> node = definition.create();
+        node->position = SnapToGrid(ScreenToWorld(sf::Vector2i(screenPos)));
+        BeginPlacement(std::move(node));
+        placeOnRelease = true;
+    }
+
     void FlowchartEditor::UpdatePlacement(double dt, InputState &inputState)
     {
         if (inputState.Pressed(sf::Keyboard::Key::Escape) || inputState.Pressed(sf::Mouse::Button::Right))
@@ -126,26 +139,30 @@ namespace cc
             renderTarget->setView(originalView);
         }
 
-        if (!inputState.mouseIsBlocked && inputState.Pressed(sf::Mouse::Button::Left))
+        const bool dropping = placeOnRelease
+                                  ? !inputState.Down(sf::Mouse::Button::Left)
+                                  : !inputState.mouseIsBlocked && inputState.Pressed(sf::Mouse::Button::Left);
+        if (!dropping)
         {
-            const bool hasBounds = placingPreview &&
-                                   placingPreview->bounds.size.x > 0.f &&
-                                   placingPreview->bounds.size.y > 0.f;
-
-            const sf::Vector2f boundsOffset = hasBounds
-                                                  ? (placingPreview->bounds.position - placingNode->position)
-                                                  : sf::Vector2f{0.f, 0.f};
-            const sf::Vector2f nodeSize = hasBounds
-                                              ? placingPreview->bounds.size
-                                              : sf::Vector2f{GRID_SIZE, GRID_SIZE};
-
-            if (!ViolatesNodeSpacing(nullptr, placingNode->position, boundsOffset, nodeSize))
-                FinishPlacement();
+            // The camera stays still while dragging, so the drag can't also pan it.
+            if (!placeOnRelease)
+                camera.Update(dt, inputState, renderTarget);
+            return;
         }
-        else
-        {
-            camera.Update(dt, inputState, renderTarget);
-        }
+
+        const bool hasBounds = placingPreview &&
+                               placingPreview->bounds.size.x > 0.f &&
+                               placingPreview->bounds.size.y > 0.f;
+        const sf::Vector2f boundsOffset = hasBounds ? placingPreview->bounds.position - placingNode->position
+                                                    : sf::Vector2f{0.f, 0.f};
+        const sf::Vector2f nodeSize = hasBounds ? placingPreview->bounds.size
+                                                : sf::Vector2f{GRID_SIZE, GRID_SIZE};
+
+        if (!sidePanel.Contains(inputState.mousePosition) &&
+            !ViolatesNodeSpacing(nullptr, placingNode->position, boundsOffset, nodeSize))
+            FinishPlacement();
+        else if (placeOnRelease)
+            ResetInteraction(); // a drag dropped somewhere invalid is cancelled
     }
 
     void FlowchartEditor::FinishPlacement()

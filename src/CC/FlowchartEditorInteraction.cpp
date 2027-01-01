@@ -122,6 +122,13 @@ namespace cc
         if (editorNodes[source.node].FindPinAt(PinSide::Output, mouseWorldPos, PIN_HIT_RADIUS) != source.port)
             pendingConnection->draggedAwayFromPin = true;
 
+        // The panel hides whatever is under it, so nothing there can be clicked.
+        if (sidePanel.Contains(inputState.mousePosition))
+        {
+            hoveredInputPin.reset();
+            return;
+        }
+
         UpdateHoverStates(mouseWorldPos);
 
         // Finish by releasing a drag over a destination, or by clicking one.

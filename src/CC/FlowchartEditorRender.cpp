@@ -271,21 +271,25 @@ namespace cc
             // Wires go over the nodes and their pins.
             DrawConnections(inputState.mousePosition, live);
 
-            // The node being placed is drawn above the others.
+            // Screen-space pass: the side panel, then open dropdowns on top of it.
+            {
+                ScreenSpaceScope screenScope(*renderTarget);
+                sidePanel.Draw(*renderTarget, inputState.mousePosition);
+                for (const auto &editorNode : editorNodes)
+                {
+                    for (const auto &slot : editorNode.paramSlots)
+                        slot.DrawOverlay(*renderTarget);
+                }
+            }
+
+            // The node being placed is drawn above the panel, so it can be seen while dragged out.
             if (placingPreview)
             {
                 placingPreview->UpdateLayout(*this, transform);
                 placingPreview->Render(*this, transform);
             }
 
-            // Overlay pass: render open dropdown menus on top of all nodes and slots.
             ScreenSpaceScope screenScope(*renderTarget);
-            for (const auto &editorNode : editorNodes)
-            {
-                for (const auto &slot : editorNode.paramSlots)
-                    slot.DrawOverlay(*renderTarget);
-            }
-
             contextMenu.Draw(*renderTarget); // last, so it sits on top
         }
         renderTarget->setView(originalView);
