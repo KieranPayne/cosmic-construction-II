@@ -5,7 +5,7 @@ namespace cc
 {
     std::vector<ParamDescriptor> FlowchartAction::GetParamDescriptors()
     {
-        return std::visit(
+        std::vector<ParamDescriptor> descriptors = std::visit(
             [](auto &params) -> std::vector<ParamDescriptor>
             {
                 using T = std::decay_t<decltype(params)>;
@@ -15,6 +15,14 @@ namespace cc
                     return params.GetParamDescriptors();
             },
             actionParams);
+
+        // The kind of pathfinding goal is fixed by the node type, so it isn't editable.
+        if (actionType == ActionType::PATHFIND)
+        {
+            std::erase_if(descriptors, [](const ParamDescriptor &descriptor)
+                          { return descriptor.type == FlowchartValueType::BOOL; });
+        }
+        return descriptors;
     }
 
     Action *FlowchartAction::CreateConfiguredAction(Human *human) const
@@ -40,7 +48,7 @@ namespace cc
             if (const auto *p = std::get_if<ActionPathfindParams>(&actionParams))
             {
                 ActionPathfindParams resolved;
-                resolved.goalIsPosition = p->goalIsPosition.Evaluate(ctx);
+                resolved.goalIsPosition = p->goalIsPosition.literal;
                 resolved.goalPos = p->goalPos.Evaluate(ctx);
                 resolved.goalType = p->goalType.Evaluate(ctx);
                 static_cast<ActionPathfind *>(action)->SetParams(resolved);

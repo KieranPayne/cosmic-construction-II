@@ -290,13 +290,14 @@ namespace cc
             }
 
             ScreenSpaceScope screenScope(*renderTarget);
-            if (draggedVariable)
+            if (draggedSource)
             {
-                const float width = MeasureTextWidth(draggedVariable->name, PANEL_FONT_SIZE) + PILL_PADDING * 4.f;
+                const std::string text = DescribeSource(draggedSource->source);
+                const float width = MeasureTextWidth(text, PANEL_FONT_SIZE) + PILL_PADDING * 4.f;
                 const sf::FloatRect ghost{inputState.mousePosition - sf::Vector2f{width, SLOT_SIZE.y} * 0.5f,
                                           {width, SLOT_SIZE.y + PILL_PADDING}};
                 DrawRect(*renderTarget, ghost, PILL_FILL_COLOR, -PILL_OUTLINE_THICKNESS, PILL_OUTLINE_COLOR);
-                DrawCenteredText(*renderTarget, draggedVariable->name, ghost, PILL_TEXT_COLOR);
+                DrawCenteredText(*renderTarget, text, ghost, PILL_TEXT_COLOR);
             }
             contextMenu.Draw(*renderTarget);
             if (popup)

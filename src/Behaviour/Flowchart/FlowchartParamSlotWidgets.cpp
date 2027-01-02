@@ -23,15 +23,15 @@ namespace cc
 
         if (HasBoundValue())
         {
-            const std::string &pillLabel = binding.displayLabel.empty() ? std::string("var") : binding.displayLabel;
+            const std::string &pillLabel = displayLabel_;
             const float textW = MeasureTextWidth(pillLabel, PARAM_FONT_SIZE);
             float contentW = std::max(SLOT_SIZE.x, textW + PILL_PADDING * 2.f);
             float contentH = SLOT_SIZE.y;
 
-            for (std::size_t i = 0; i < binding.argumentSlots.size(); ++i)
+            for (std::size_t i = 0; i < argumentSlots_.size(); ++i)
             {
-                const float argLabelW = binding.argumentSlots[i].GetLabelWorldWidth();
-                const sf::Vector2f argSize = binding.argumentSlots[i].MeasureWorldSize(transform);
+                const float argLabelW = argumentSlots_[i].GetLabelWorldWidth();
+                const sf::Vector2f argSize = argumentSlots_[i].MeasureWorldSize(transform);
                 contentW += SUB_SLOT_GAP + (argLabelW > 0.f ? argLabelW + LABEL_GAP : 0.f) + argSize.x;
                 contentH = std::max(contentH, argSize.y);
             }
@@ -106,10 +106,10 @@ namespace cc
         screenSize_ = sf::Vector2f(target.mapCoordsToPixel(bounds.position + bounds.size)) - screenPos_;
         if (HasBoundValue())
         {
-            const std::string &pillLabel = binding.displayLabel.empty() ? std::string("var") : binding.displayLabel;
+            const std::string &pillLabel = displayLabel_;
             float cursorX = topLeft.x + MeasureTextWidth(pillLabel, PARAM_FONT_SIZE) + PILL_PADDING * 2.f;
 
-            for (ParamSlot &arg : binding.argumentSlots)
+            for (ParamSlot &arg : argumentSlots_)
             {
                 cursorX += SUB_SLOT_GAP;
                 const float argLabelW = arg.GetLabelWorldWidth();
@@ -172,7 +172,7 @@ namespace cc
                 return hit;
         }
 
-        if (bounds.contains(worldPos) && (!requiredType || valueType == *requiredType))
+        if (bounds.contains(worldPos) && (!requiredType || CanAccept(*requiredType)))
             return this;
 
         return nullptr;
@@ -205,7 +205,7 @@ namespace cc
         const Dropdown::Capture cap = dropdown.Update(inputState);
         if (dropdown.GetSelectedIndex() != prevIndex)
         {
-            WriteIntToTarget(std::max(0, dropdown.GetSelectedIndex()));
+            WriteToTarget(std::max(0, dropdown.GetSelectedIndex()));
             MarkDirty();
         }
         if (cap.mouse)
@@ -234,7 +234,7 @@ namespace cc
             const Checkbox::Capture cap = checkbox->Update(inputState);
             if (checkbox->GetChecked() != prevChecked)
             {
-                WriteBoolToTarget(checkbox->GetChecked());
+                WriteToTarget(checkbox->GetChecked() ? 1 : 0);
                 MarkDirty();
             }
             if (cap.mouse)
@@ -260,7 +260,7 @@ namespace cc
             if (input->GetValue() != prevValue)
             {
                 if (valueType == ValueType::INT)
-                    WriteIntToTarget(GetInt());
+                    WriteToTarget(GetInt());
                 MarkDirty();
             }
             if (cap.mouse)
@@ -294,7 +294,7 @@ namespace cc
             pill.setOutlineColor(PILL_OUTLINE_COLOR);
             target.draw(pill);
 
-            const std::string &pillLabel = binding.displayLabel.empty() ? std::string("var") : binding.displayLabel;
+            const std::string &pillLabel = displayLabel_;
             sf::Text text(defaultFont, pillLabel, scaledCharSize);
             text.setFillColor(PILL_TEXT_COLOR);
             const sf::FloatRect tb = text.getLocalBounds();
@@ -302,7 +302,7 @@ namespace cc
                               screenPos_.y + (pixelSize.y - (tb.position.y + tb.size.y)) * 0.5f});
             target.draw(text);
 
-            for (const ParamSlot &arg : binding.argumentSlots)
+            for (const ParamSlot &arg : argumentSlots_)
                 arg.DrawBase(target, scaledCharSize);
         }
         else if (IsComposite())

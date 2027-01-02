@@ -23,7 +23,7 @@ namespace cc
         placeOnRelease = false;
         sidePanel.StopResizing();
         popup.reset();
-        draggedVariable.reset();
+        draggedSource.reset();
         SetDropStates(std::nullopt, nullptr);
         draggedNode = nullptr;
         dragOffset = {0.f, 0.f};
@@ -109,9 +109,9 @@ namespace cc
         editorVariables.push_back({&variable, ParamSlot::FromDescriptor(variable.GetValueDescriptor()), {}});
     }
 
-    void FlowchartEditor::BeginVariableDrag(const std::string &name, ValueType type)
+    void FlowchartEditor::BeginSourceDrag(FlowchartValueSource source, ValueType type)
     {
-        draggedVariable = VariableDrag{name, type};
+        draggedSource = SourceDrag{std::move(source), type};
         hoverTarget = {};
     }
 
@@ -123,14 +123,14 @@ namespace cc
             for (auto &slot : editorNode.paramSlots)
             {
                 slot.ForEachSlot([&](ParamSlot &each)
-                                 { each.SetDropState(!type || each.valueType != *type ? DropState::None
+                                 { each.SetDropState(!type || !each.CanAccept(*type) ? DropState::None
                                                      : &each == hovered               ? DropState::Hovered
                                                                                       : DropState::Compatible); });
             }
         }
     }
 
-    void FlowchartEditor::UpdateVariableDrag(InputState &inputState)
+    void FlowchartEditor::UpdateSourceDrag(InputState &inputState)
     {
         if (inputState.Pressed(sf::Keyboard::Key::Escape) || inputState.Pressed(sf::Mouse::Button::Right))
         {
@@ -140,21 +140,21 @@ namespace cc
 
         ParamSlot *hovered = nullptr;
         if (renderTarget && !sidePanel.Contains(inputState.mousePosition))
-            hovered = FindSlotAt(ScreenToWorld(sf::Vector2i(inputState.mousePosition)), draggedVariable->type);
-        SetDropStates(draggedVariable->type, hovered);
+            hovered = FindSlotAt(ScreenToWorld(sf::Vector2i(inputState.mousePosition)), draggedSource->type);
+        SetDropStates(draggedSource->type, hovered);
 
         if (inputState.Down(sf::Mouse::Button::Left))
             return;
 
         if (hovered)
         {
-            hovered->BindVariable(draggedVariable->name);
+            hovered->SetSource(std::move(draggedSource->source));
             MarkEdited();
         }
         ResetInteraction();
     }
 
-    bool FlowchartEditor::PickUpBoundVariable(InputState &inputState)
+    bool FlowchartEditor::PickUpBoundSource(InputState &inputState)
     {
         if (!renderTarget || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
             return false;
@@ -163,13 +163,19 @@ namespace cc
         if (!slot || !slot->HasBoundValue())
             return false;
 
-        BeginVariableDrag(slot->binding.sourceId, slot->valueType);
-        slot->ClearBinding();
+        BeginSourceDrag(*slot->GetSource(), slot->valueType);
+        slot->SetSource({});
         MarkEdited();
         return true;
     }
 
-    void FlowchartEditor::RefreshVariableLabels()
+    std::string FlowchartEditor::DescribeSource(const FlowchartValueSource &source) const
+    {
+        const FlowchartValueSourceKind *kind = FlowchartValueSourceKind::Find(source.kind);
+        return kind ? kind->describe(source, workingFlowchart) : source.kind;
+    }
+
+    void FlowchartEditor::RefreshSourceLabels()
     {
         for (auto &editorNode : editorNodes)
         {
@@ -177,13 +183,8 @@ namespace cc
             {
                 slot.ForEachSlot([this](ParamSlot &each)
                                  {
-                                     if (!each.HasBoundValue())
-                                         return;
-                                     const FlowchartVariable *variable =
-                                         workingFlowchart.FindVariable(each.binding.sourceId);
-                                     if (variable)
-                                         each.binding.displayLabel =
-                                             variable->name + " = " + FormatValue(variable->GetValue(), variable->type); });
+                                     if (each.HasBoundValue())
+                                         each.SetDisplayLabel(DescribeSource(*each.GetSource())); });
             }
         }
     }

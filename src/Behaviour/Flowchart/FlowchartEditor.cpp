@@ -147,9 +147,9 @@ namespace cc
             keyboardCaptured = menuCapture.keyboard;
         }
 
-        if (draggedVariable)
+        if (draggedSource)
         {
-            UpdateVariableDrag(inputState);
+            UpdateSourceDrag(inputState);
             return true;
         }
 
@@ -195,7 +195,7 @@ namespace cc
             mouseCaptured = true;
             mouseGuard.Block();
         }
-        if (placingNode || draggedVariable) // something was just dragged out of the panel
+        if (placingNode || draggedSource) // something was just dragged out of the panel
             return true;
 
         // 2. Update all remaining parameter controls recursively.
@@ -230,7 +230,7 @@ namespace cc
             }
         }
 
-        if (!mouseCaptured && !IsDragging() && PickUpBoundVariable(inputState))
+        if (!mouseCaptured && !IsDragging() && PickUpBoundSource(inputState))
             return true;
 
         // 4. Create connections by clicking an outgoing pin and wiring to another node (with optional mid-drag bends).
@@ -325,7 +325,7 @@ namespace cc
 
     void FlowchartEditor::LayoutNodes(const ScreenTransform &transform)
     {
-        RefreshVariableLabels();
+        RefreshSourceLabels();
         for (auto &editorNode : editorNodes)
             editorNode.UpdateLayout(*this, transform);
         EnsureRoutesUpdated();

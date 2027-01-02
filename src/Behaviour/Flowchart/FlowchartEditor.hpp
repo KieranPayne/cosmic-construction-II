@@ -22,6 +22,7 @@
 #include "../../UI/Widgets/Dropdown.hpp"
 #include "../../UI/Widgets/ContextMenu.hpp"
 #include "FlowchartTarget.hpp"
+#include "FlowchartValueSource.hpp"
 #include "FlowchartSidePanel.hpp"
 #include "FlowchartPopup.hpp"
 
@@ -81,37 +82,23 @@ namespace cc
 
         struct ParamSlot
         {
-            struct Binding
-            {
-                enum class Kind
-                {
-                    Literal,
-                    Variable,
-                    Reporter
-                };
-
-                Kind kind = Kind::Literal;
-                std::string sourceId;
-                std::string displayLabel;
-                std::vector<ParamSlot> argumentSlots;
-            };
-
             std::string label;
             ValueType valueType = ValueType::INT;
             sf::FloatRect bounds;
             std::vector<ParamSlot> subSlots;
-            Binding binding;
 
             explicit ParamSlot(std::string label = "", ValueType type = ValueType::INT);
             static ParamSlot FromDescriptor(const ParamDescriptor &descriptor);
-            static ParamSlot Coordinate(std::string label = "", sf::Vector2i initial = {0, 0});
 
             void RebindTarget(const ParamDescriptor::Target &target);
 
             bool IsComposite() const { return !subSlots.empty(); }
-            bool HasBoundValue() const { return binding.kind != Binding::Kind::Literal; }
-            void BindVariable(const std::string &varName, std::string displayLabel = {});
-            void ClearBinding();
+            // A bound slot shows a dragged-in value source instead of its widget.
+            bool HasBoundValue() const { return source_ && source_->IsSet(); }
+            const FlowchartValueSource *GetSource() const { return source_; }
+            bool CanAccept(ValueType type) const { return source_ && valueType == type; }
+            void SetSource(FlowchartValueSource source); // an empty source unbinds
+            void SetDisplayLabel(std::string text) { displayLabel_ = std::move(text); }
 
             void MarkDirty() { dirty_ = true; }
             bool ConsumeDirty();
@@ -126,24 +113,16 @@ namespace cc
             void SetDropState(DropState state) { dropState_ = state; }
 
             // The slots shown inside this one: a binding's arguments, or else the components.
-            std::vector<ParamSlot> &VisibleChildren() { return HasBoundValue() ? binding.argumentSlots : subSlots; }
+            std::vector<ParamSlot> &VisibleChildren() { return HasBoundValue() ? argumentSlots_ : subSlots; }
             const std::vector<ParamSlot> &VisibleChildren() const
             {
-                return HasBoundValue() ? binding.argumentSlots : subSlots;
+                return HasBoundValue() ? argumentSlots_ : subSlots;
             }
             // Calls `visit` on this slot and every slot shown inside it.
             void ForEachSlot(const std::function<void(ParamSlot &)> &visit);
             void Blur(); // takes focus away from this slot and its children
 
-            // Typed value accessors (sync both UI widget and underlying node Param<T>)
-            void SetInt(int value);
             int GetInt() const;
-            void SetBool(bool value);
-            bool GetBool() const;
-            void SetDirection(int directionIndex);
-            int GetDirection() const;
-            void SetCoordinate(sf::Vector2i value);
-            sf::Vector2i GetCoordinate() const;
 
             // Recursive layout, hit-testing, update & rendering
             float GetLabelWorldWidth() const;
@@ -171,10 +150,13 @@ namespace cc
             bool dirty_ = false;
             DropState dropState_ = DropState::None;
 
-            std::string *GetBoundVarNamePtr() const;
+            FlowchartValueSource *source_ = nullptr;
+            std::vector<ParamSlot> argumentSlots_; // the inputs of the bound source
+            std::string displayLabel_;
+
             void SyncFromTarget();
-            void WriteIntToTarget(int value);
-            void WriteBoolToTarget(bool value);
+            void RebuildArgumentSlots();
+            void WriteToTarget(int value);
             WidgetCapture UpdateDropdown(Dropdown &dropdown, InputState &inputState);
         };
 
@@ -251,8 +233,8 @@ namespace cc
 
         std::vector<EditorVariable> &GetEditorVariables() { return editorVariables; }
         void OnVariableChanged() { routesDirty = true; } // pills show values, so nodes may resize
-        // Starts dragging a variable; dropping it on a slot of the same type binds it.
-        void BeginVariableDrag(const std::string &name, ValueType type);
+        // Starts dragging a value source; dropping it on a slot of the same type binds it.
+        void BeginSourceDrag(FlowchartValueSource source, ValueType type);
         sf::RenderTarget *GetRenderTarget() const { return renderTarget; }
         // Returns why the variable was rejected, or "" once it has been added.
         std::string AddVariable(const std::string &name, ValueType type);
@@ -311,19 +293,20 @@ namespace cc
         bool placeOnRelease = false; // dragged from the panel, rather than placed with a click
         FlowchartSidePanel sidePanel;
 
-        struct VariableDrag
+        struct SourceDrag
         {
-            std::string name;
+            FlowchartValueSource source;
             ValueType type;
         };
-        std::optional<VariableDrag> draggedVariable;
+        std::optional<SourceDrag> draggedSource;
         std::vector<EditorVariable> editorVariables;
 
         void AddEditorVariable(FlowchartVariable &variable);
-        void UpdateVariableDrag(InputState &inputState);
-        bool PickUpBoundVariable(InputState &inputState); // drags a variable out of a node's slot
+        void UpdateSourceDrag(InputState &inputState);
+        bool PickUpBoundSource(InputState &inputState); // drags a source out of a node's slot
         void SetDropStates(std::optional<ValueType> type, const ParamSlot *hovered);
-        void RefreshVariableLabels();
+        void RefreshSourceLabels();
+        std::string DescribeSource(const FlowchartValueSource &source) const;
         std::unique_ptr<FlowchartPopup> popup;
 
         static std::vector<ContextAction> &GetContextActions();

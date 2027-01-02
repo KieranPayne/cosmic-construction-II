@@ -34,6 +34,14 @@ namespace cc
             input.SetValue("0");
             return input;
         }
+
+        // Where an argument slot of a dragged-in source reads and writes.
+        ParamDescriptor::Target ArgumentTarget(FlowchartValueSource &argument, FlowchartValueType type)
+        {
+            if (type == FlowchartValueType::COORDINATE)
+                return ParamDescriptor::Target::Coordinate(argument.literal, &argument, nullptr, nullptr);
+            return ParamDescriptor::Target::Integer(argument.literal.x, &argument);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -74,140 +82,67 @@ namespace cc
         return slot;
     }
 
-    FlowchartEditor::ParamSlot FlowchartEditor::ParamSlot::Coordinate(std::string label, sf::Vector2i initial)
-    {
-        ParamSlot slot(std::move(label), ValueType::COORDINATE);
-        slot.SetCoordinate(initial);
-        return slot;
-    }
-
     void FlowchartEditor::ParamSlot::RebindTarget(const ParamDescriptor::Target &target)
     {
         target_ = target;
-
-        if (valueType == ValueType::COORDINATE && subSlots.size() >= 2)
-        {
-            if (const auto *coord = std::get_if<ParamDescriptor::CoordinateTarget>(&target_); coord && coord->param)
-            {
-                Param<sf::Vector2i> *vecParam = coord->param;
-                subSlots[0].RebindTarget(ParamDescriptor::IntTarget{
-                    [vecParam]() -> int
-                    { return vecParam->literal.x; },
-                    [vecParam](int v)
-                    { vecParam->literal.x = v; },
-                    &vecParam->xVarName});
-                subSlots[1].RebindTarget(ParamDescriptor::IntTarget{
-                    [vecParam]() -> int
-                    { return vecParam->literal.y; },
-                    [vecParam](int v)
-                    { vecParam->literal.y = v; },
-                    &vecParam->yVarName});
-            }
-        }
-    }
-
-    std::string *FlowchartEditor::ParamSlot::GetBoundVarNamePtr() const
-    {
-        if (const auto *intTarget = std::get_if<ParamDescriptor::IntTarget>(&target_))
-            return intTarget->varName;
-        if (const auto *boolTarget = std::get_if<ParamDescriptor::BoolTarget>(&target_); boolTarget && boolTarget->param)
-            return &boolTarget->param->varName;
-        if (const auto *coordTarget = std::get_if<ParamDescriptor::CoordinateTarget>(&target_); coordTarget && coordTarget->param)
-            return &coordTarget->param->varName;
-        return nullptr;
+        source_ = target.source;
+        for (std::size_t i = 0; i < subSlots.size() && i < target.parts.size(); ++i)
+            subSlots[i].RebindTarget(target.parts[i]);
     }
 
     void FlowchartEditor::ParamSlot::SyncFromTarget()
     {
-        if (const auto *intTarget = std::get_if<ParamDescriptor::IntTarget>(&target_))
+        if (target_.getLiteral)
         {
-            if (intTarget->getLiteral)
-            {
-                const int val = intTarget->getLiteral();
-                if (valueType == ValueType::DIRECTION)
-                {
-                    if (auto *dropdown = std::get_if<Dropdown>(&widget_))
-                        dropdown->SetSelectedIndex(val);
-                }
-                else if (auto *input = std::get_if<TextInput>(&widget_))
-                {
-                    input->SetValue(std::to_string(std::max(0, val)));
-                }
-            }
-            if (intTarget->varName && !intTarget->varName->empty())
-            {
-                binding.kind = Binding::Kind::Variable;
-                binding.sourceId = *intTarget->varName;
-                binding.displayLabel = *intTarget->varName;
-            }
-            else
-            {
-                binding = Binding{};
-            }
-        }
-        else if (const auto *boolTarget = std::get_if<ParamDescriptor::BoolTarget>(&target_); boolTarget && boolTarget->param)
-        {
+            const int value = target_.getLiteral();
             if (auto *checkbox = std::get_if<Checkbox>(&widget_))
-                checkbox->SetChecked(boolTarget->param->literal);
-
-            if (!boolTarget->param->varName.empty())
-            {
-                binding.kind = Binding::Kind::Variable;
-                binding.sourceId = boolTarget->param->varName;
-                binding.displayLabel = boolTarget->param->varName;
-            }
-            else
-            {
-                binding = Binding{};
-            }
+                checkbox->SetChecked(value != 0);
+            else if (auto *dropdown = std::get_if<Dropdown>(&widget_))
+                dropdown->SetSelectedIndex(value);
+            else if (auto *input = std::get_if<TextInput>(&widget_))
+                input->SetValue(std::to_string(std::max(0, value)));
         }
-        else if (const auto *coordTarget = std::get_if<ParamDescriptor::CoordinateTarget>(&target_); coordTarget && coordTarget->param)
+
+        for (ParamSlot &child : subSlots)
+            child.SyncFromTarget();
+        RebuildArgumentSlots();
+    }
+
+    void FlowchartEditor::ParamSlot::RebuildArgumentSlots()
+    {
+        argumentSlots_.clear();
+        if (!HasBoundValue())
+            return;
+
+        displayLabel_ = source_->name.empty() ? source_->kind : source_->name;
+
+        const FlowchartValueSourceKind *kind = FlowchartValueSourceKind::Find(source_->kind);
+        if (!kind)
+            return;
+
+        source_->arguments.resize(kind->arguments.size()); // the slots point into this
+        for (std::size_t i = 0; i < kind->arguments.size(); ++i)
         {
-            if (!coordTarget->param->varName.empty())
-            {
-                binding.kind = Binding::Kind::Variable;
-                binding.sourceId = coordTarget->param->varName;
-                binding.displayLabel = coordTarget->param->varName;
-            }
-            else
-            {
-                binding = Binding{};
-            }
-
-            for (ParamSlot &child : subSlots)
-                child.SyncFromTarget();
+            ParamSlot slot(kind->arguments[i].label, kind->arguments[i].type);
+            slot.RebindTarget(ArgumentTarget(source_->arguments[i], kind->arguments[i].type));
+            slot.SyncFromTarget();
+            argumentSlots_.push_back(std::move(slot));
         }
     }
 
-    void FlowchartEditor::ParamSlot::WriteIntToTarget(int value)
+    void FlowchartEditor::ParamSlot::WriteToTarget(int value)
     {
-        if (const auto *intTarget = std::get_if<ParamDescriptor::IntTarget>(&target_); intTarget && intTarget->setLiteral)
-            intTarget->setLiteral(value);
+        if (target_.setLiteral)
+            target_.setLiteral(value);
     }
 
-    void FlowchartEditor::ParamSlot::WriteBoolToTarget(bool value)
+    void FlowchartEditor::ParamSlot::SetSource(FlowchartValueSource source)
     {
-        if (const auto *boolTarget = std::get_if<ParamDescriptor::BoolTarget>(&target_); boolTarget && boolTarget->param)
-            boolTarget->param->literal = value;
-    }
+        if (!source_)
+            return;
 
-    void FlowchartEditor::ParamSlot::BindVariable(const std::string &varName, std::string displayLabel)
-    {
-        if (std::string *targetVar = GetBoundVarNamePtr())
-            *targetVar = varName;
-
-        binding.kind = Binding::Kind::Variable;
-        binding.sourceId = varName;
-        binding.displayLabel = displayLabel.empty() ? varName : std::move(displayLabel);
-        MarkDirty();
-    }
-
-    void FlowchartEditor::ParamSlot::ClearBinding()
-    {
-        if (std::string *targetVar = GetBoundVarNamePtr())
-            targetVar->clear();
-
-        binding = Binding{};
+        argumentSlots_.clear(); // these point into the source being replaced
+        *source_ = std::move(source);
         SyncFromTarget();
         MarkDirty();
     }
@@ -237,20 +172,12 @@ namespace cc
             if (child.ConsumeDirty())
                 wasDirty = true;
         }
-        for (ParamSlot &arg : binding.argumentSlots)
+        for (ParamSlot &argument : argumentSlots_)
         {
-            if (arg.ConsumeDirty())
+            if (argument.ConsumeDirty())
                 wasDirty = true;
         }
         return wasDirty;
-    }
-
-    void FlowchartEditor::ParamSlot::SetInt(int value)
-    {
-        const int clamped = std::max(0, value);
-        if (auto *input = std::get_if<TextInput>(&widget_))
-            input->SetValue(std::to_string(clamped));
-        WriteIntToTarget(clamped);
     }
 
     int FlowchartEditor::ParamSlot::GetInt() const
@@ -272,47 +199,5 @@ namespace cc
             parsed,
             std::numeric_limits<int>::min(),
             std::numeric_limits<int>::max()));
-    }
-
-    void FlowchartEditor::ParamSlot::SetBool(bool value)
-    {
-        if (auto *checkbox = std::get_if<Checkbox>(&widget_))
-            checkbox->SetChecked(value);
-        WriteBoolToTarget(value);
-    }
-
-    bool FlowchartEditor::ParamSlot::GetBool() const
-    {
-        const auto *checkbox = std::get_if<Checkbox>(&widget_);
-        return checkbox ? checkbox->GetChecked() : false;
-    }
-
-    void FlowchartEditor::ParamSlot::SetDirection(int directionIndex)
-    {
-        if (auto *dropdown = std::get_if<Dropdown>(&widget_))
-            dropdown->SetSelectedIndex(directionIndex);
-        WriteIntToTarget(std::max(0, directionIndex));
-    }
-
-    int FlowchartEditor::ParamSlot::GetDirection() const
-    {
-        const auto *dropdown = std::get_if<Dropdown>(&widget_);
-        return dropdown ? dropdown->GetSelectedIndex() : -1;
-    }
-
-    void FlowchartEditor::ParamSlot::SetCoordinate(sf::Vector2i value)
-    {
-        if (subSlots.size() >= 2)
-        {
-            subSlots[0].SetInt(value.x);
-            subSlots[1].SetInt(value.y);
-        }
-    }
-
-    sf::Vector2i FlowchartEditor::ParamSlot::GetCoordinate() const
-    {
-        if (subSlots.size() >= 2)
-            return {subSlots[0].GetInt(), subSlots[1].GetInt()};
-        return {0, 0};
     }
 }

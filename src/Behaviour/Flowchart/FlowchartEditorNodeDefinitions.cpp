@@ -62,6 +62,23 @@ namespace cc
             return definition;
         }
 
+        // "Walk to Pos" and "Walk to Tile" are the same action with a different kind of goal.
+        Definition MakePathfindDefinition(std::string id, std::string displayName, bool goalIsPosition)
+        {
+            ActionPathfindParams params;
+            params.goalIsPosition = goalIsPosition;
+
+            Definition definition = MakeActionDefinition(std::move(id), displayName, ActionType::PATHFIND,
+                                                         sf::Color(66, 133, 214), params, displayName);
+            definition.matches = [goalIsPosition](const FlowchartNode &node)
+            {
+                const auto *action = GetAction(node, ActionType::PATHFIND);
+                const auto *pathfind = action ? std::get_if<ActionPathfindParams>(&action->actionParams) : nullptr;
+                return pathfind && pathfind->goalIsPosition.literal == goalIsPosition;
+            };
+            return definition;
+        }
+
         std::vector<Definition> CreateBuiltInNodeDefinitions()
         {
             std::vector<Definition> definitions;
@@ -96,9 +113,8 @@ namespace cc
                 "destroy_tile", "Destroy Tile", ActionType::DESTROY_TILE, sf::Color(214, 78, 68),
                 ActionDestroyTileParams{}));
 
-            definitions.push_back(MakeActionDefinition<ActionPathfindParams>(
-                "pathfind", "Pathfind", ActionType::PATHFIND, sf::Color(66, 133, 214),
-                ActionPathfindParams{}));
+            definitions.push_back(MakePathfindDefinition("walk_to_pos", "Walk to Pos", true));
+            definitions.push_back(MakePathfindDefinition("walk_to_tile", "Walk to Tile", false));
 
             definitions.push_back(MakeActionDefinition<ActionPickUpItemParams>(
                 "pick_up_item", "Pick Up Item", ActionType::PICK_UP_ITEM, sf::Color(214, 152, 46),

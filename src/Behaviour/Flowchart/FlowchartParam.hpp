@@ -47,41 +47,61 @@ namespace cc
         const std::unordered_map<std::string, FlowchartVarValue> *localVars = nullptr;
 
         std::optional<FlowchartVarValue> ResolveRaw(const std::string &varName) const;
+    };
 
-        template <typename T>
-        std::optional<T> Resolve(const std::string &varName) const
+    // Converts between value types where that makes sense, e.g. bool to int.
+    template <typename T>
+    std::optional<T> ConvertFlowchartValue(const FlowchartVarValue &value)
+    {
+        if constexpr (std::is_same_v<T, sf::Vector2i>)
         {
-            const auto raw = ResolveRaw(varName);
-            if (!raw)
-                return std::nullopt;
+            if (const auto *point = std::get_if<sf::Vector2i>(&value))
+                return *point;
+        }
+        else
+        {
+            if (const auto *number = std::get_if<int>(&value))
+            {
+                if constexpr (std::is_same_v<T, bool>)
+                    return *number != 0;
+                else
+                    return static_cast<T>(*number);
+            }
+            if constexpr (std::is_integral_v<T>)
+            {
+                if (const auto *flag = std::get_if<bool>(&value))
+                    return static_cast<T>(*flag);
+            }
+        }
+        return std::nullopt;
+    }
 
-            if constexpr (std::is_same_v<T, int> || std::is_same_v<T, bool> || std::is_same_v<T, sf::Vector2i>)
-            {
-                if (const auto *exact = std::get_if<T>(&*raw))
-                    return *exact;
-            }
+    // Something that can be dragged into a param slot in place of a typed value: a variable,
+    // an expression, and so on. What each kind does is registered in FlowchartValueSource.hpp.
+    struct FlowchartValueSource
+    {
+        std::string kind;                            // empty means "use the typed value"
+        std::string name;                            // what it refers to, e.g. a variable name
+        sf::Vector2i literal{0, 0};                  // typed value, when used as an argument (bool and int use x)
+        std::vector<FlowchartValueSource> arguments; // inputs, e.g. both sides of x + y
 
-            if constexpr (std::is_enum_v<T>)
-            {
-                if (const auto *asInt = std::get_if<int>(&*raw))
-                    return static_cast<T>(*asInt);
-            }
-            else if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>)
-            {
-                if (const auto *asInt = std::get_if<int>(&*raw))
-                    return static_cast<T>(*asInt);
-                if (const auto *asBool = std::get_if<bool>(&*raw))
-                    return static_cast<T>(*asBool ? 1 : 0);
-            }
-            else if constexpr (std::is_same_v<T, bool>)
-            {
-                if (const auto *asBool = std::get_if<bool>(&*raw))
-                    return *asBool;
-                if (const auto *asInt = std::get_if<int>(&*raw))
-                    return *asInt != 0;
-            }
+        bool IsSet() const { return !kind.empty(); }
+        std::optional<FlowchartVarValue> Evaluate(const FlowchartEvalContext &ctx) const;
+        // For use by a kind's evaluate: the value of one argument, typed or dragged in.
+        std::optional<FlowchartVarValue> EvaluateArgument(std::size_t index, const FlowchartEvalContext &ctx) const;
 
-            return std::nullopt;
+        void Serialize(Serializer &s)
+        {
+            s.field("kind", kind);
+            s.field("name", name);
+            s.field("literal", literal);
+
+            int count = static_cast<int>(arguments.size());
+            s.field("argumentCount", count);
+            if (s.mode == Serializer::Mode::READ)
+                arguments.resize(count > 0 ? count : 0);
+            for (std::size_t i = 0; i < arguments.size(); ++i)
+                s.field(("argument" + std::to_string(i)).c_str(), arguments[i]);
         }
     };
 
@@ -89,21 +109,19 @@ namespace cc
     struct Param
     {
         T literal{};
-        std::string varName; // Empty = use literal value
+        FlowchartValueSource source; // used instead of the literal when set
 
         Param() = default;
         Param(T defaultValue) : literal(std::move(defaultValue)) {}
 
         operator const T &() const { return literal; }
 
-        bool IsBound() const { return !varName.empty(); }
-
         T Evaluate(const FlowchartEvalContext &ctx) const
         {
-            if (IsBound())
+            if (const auto raw = source.Evaluate(ctx))
             {
-                if (auto resolved = ctx.Resolve<T>(varName))
-                    return *resolved;
+                if (const auto value = ConvertFlowchartValue<T>(*raw))
+                    return *value;
             }
             return literal;
         }
@@ -111,7 +129,7 @@ namespace cc
         void Serialize(Serializer &s)
         {
             s.field("literal", literal);
-            s.field("varName", varName);
+            s.field("source", source);
         }
     };
 
@@ -119,102 +137,96 @@ namespace cc
     struct Param<sf::Vector2i>
     {
         sf::Vector2i literal{0, 0};
-        std::string varName;  // Whole-coordinate variable binding
-        std::string xVarName; // Per-axis X int variable binding
-        std::string yVarName; // Per-axis Y int variable binding
+        FlowchartValueSource source;  // replaces the whole coordinate
+        FlowchartValueSource xSource; // or one axis at a time
+        FlowchartValueSource ySource;
 
         Param() = default;
         Param(sf::Vector2i defaultValue) : literal(defaultValue) {}
 
         operator const sf::Vector2i &() const { return literal; }
 
-        bool IsBound() const { return !varName.empty(); }
-        bool IsXBound() const { return !xVarName.empty(); }
-        bool IsYBound() const { return !yVarName.empty(); }
-
         sf::Vector2i Evaluate(const FlowchartEvalContext &ctx) const
         {
-            if (IsBound())
+            if (const auto raw = source.Evaluate(ctx))
             {
-                if (auto resolved = ctx.Resolve<sf::Vector2i>(varName))
-                    return *resolved;
+                if (const auto value = ConvertFlowchartValue<sf::Vector2i>(*raw))
+                    return *value;
             }
 
-            sf::Vector2i result = literal;
-            if (IsXBound())
+            auto axis = [&ctx](const FlowchartValueSource &axisSource, int fallback)
             {
-                if (auto xVal = ctx.Resolve<int>(xVarName))
-                    result.x = *xVal;
-            }
-            if (IsYBound())
-            {
-                if (auto yVal = ctx.Resolve<int>(yVarName))
-                    result.y = *yVal;
-            }
-            return result;
+                const auto raw = axisSource.Evaluate(ctx);
+                return raw ? ConvertFlowchartValue<int>(*raw).value_or(fallback) : fallback;
+            };
+            return {axis(xSource, literal.x), axis(ySource, literal.y)};
         }
 
         void Serialize(Serializer &s)
         {
             s.field("literal", literal);
-            s.field("varName", varName);
-            s.field("xVarName", xVarName);
-            s.field("yVarName", yVarName);
+            s.field("source", source);
+            s.field("xSource", xSource);
+            s.field("ySource", ySource);
         }
     };
 
     struct ParamDescriptor
     {
-        struct IntTarget
+        // Where a slot reads and writes. Bools are stored as 0 or 1.
+        struct Target
         {
             std::function<int()> getLiteral;
             std::function<void(int)> setLiteral;
-            std::string *varName = nullptr;
+            FlowchartValueSource *source = nullptr; // null if nothing can be dropped here
+            std::vector<Target> parts;              // a coordinate's x and y
 
             template <typename T>
-            static IntTarget From(Param<T> &param)
+            static Target From(Param<T> &param)
             {
-                return IntTarget{
+                return Target{
                     [&param]() -> int { return static_cast<int>(param.literal); },
                     [&param](int value) { param.literal = static_cast<T>(value); },
-                    &param.varName};
+                    &param.source,
+                    {}};
+            }
+
+            static Target Integer(int &value, FlowchartValueSource *source)
+            {
+                return Target{[&value] { return value; }, [&value](int v) { value = v; }, source, {}};
+            }
+
+            static Target Coordinate(sf::Vector2i &value, FlowchartValueSource *source,
+                                     FlowchartValueSource *xSource, FlowchartValueSource *ySource)
+            {
+                return Target{{}, {}, source, {Integer(value.x, xSource), Integer(value.y, ySource)}};
             }
         };
-
-        struct BoolTarget
-        {
-            Param<bool> *param = nullptr;
-        };
-
-        struct CoordinateTarget
-        {
-            Param<sf::Vector2i> *param = nullptr;
-        };
-
-        using Target = std::variant<std::monostate, IntTarget, BoolTarget, CoordinateTarget>;
+        using IntTarget = Target;
 
         std::string label;
         FlowchartValueType type = FlowchartValueType::INT;
         Target target;
 
-        static ParamDescriptor Int(std::string label, IntTarget target)
+        static ParamDescriptor Int(std::string label, Target target)
         {
             return {std::move(label), FlowchartValueType::INT, std::move(target)};
         }
 
-        static ParamDescriptor Direction(std::string label, IntTarget target)
+        static ParamDescriptor Direction(std::string label, Target target)
         {
             return {std::move(label), FlowchartValueType::DIRECTION, std::move(target)};
         }
 
         static ParamDescriptor Bool(std::string label, Param<bool> &param)
         {
-            return {std::move(label), FlowchartValueType::BOOL, BoolTarget{&param}};
+            return {std::move(label), FlowchartValueType::BOOL, Target::From(param)};
         }
 
         static ParamDescriptor Coordinate(std::string label, Param<sf::Vector2i> &param)
         {
-            return {std::move(label), FlowchartValueType::COORDINATE, CoordinateTarget{&param}};
+            return {std::move(label), FlowchartValueType::COORDINATE,
+                    Target::Coordinate(param.literal, &param.source, &param.xSource, &param.ySource)};
         }
     };
 }

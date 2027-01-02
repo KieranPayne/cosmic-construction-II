@@ -74,7 +74,7 @@ namespace cc
                 if (variable.card.contains(inputState.mousePosition) &&
                     !variable.value.FindSlotAt(inputState.mousePosition))
                 {
-                    editor.BeginVariableDrag(variable.variable->name, variable.variable->type);
+                    editor.BeginSourceDrag({VARIABLE_SOURCE_KIND, variable.variable->name, {}, {}}, variable.variable->type);
                     break;
                 }
             }
