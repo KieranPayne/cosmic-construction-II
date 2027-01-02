@@ -17,8 +17,9 @@ namespace cc
         void AddTab(std::unique_ptr<FlowchartPanelTab> tab);
 
         // Returns true when the panel is using the mouse.
-        bool Update(InputState &inputState, FlowchartEditor &editor, sf::Vector2f screenSize);
-        void Draw(sf::RenderTarget &target, sf::Vector2f mousePos) const;
+        bool Update(InputState &inputState, FlowchartEditor &editor, sf::Vector2f screenSize,
+                    bool &keyboardCaptured);
+        void Draw(sf::RenderTarget &target, FlowchartEditor &editor, sf::Vector2f mousePos);
 
         bool Contains(sf::Vector2f screenPos) const; // includes the resize edge
         bool IsResizing() const { return resizing_; }
@@ -27,7 +28,7 @@ namespace cc
     private:
         std::vector<std::unique_ptr<FlowchartPanelTab>> tabs_;
         std::size_t activeTab_ = 0;
-        float width_ = 220.f;
+        float width_ = 260.f;
         bool resizing_ = false;
         bool edgeHovered_ = false; // true when a press would start a resize
 

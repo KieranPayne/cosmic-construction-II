@@ -1,6 +1,7 @@
 #pragma once
 #include "FlowchartNode.hpp"
 #include "FlowchartConnection.hpp"
+#include "FlowchartVariable.hpp"
 
 namespace cc
 {
@@ -10,10 +11,12 @@ namespace cc
     public:
         std::vector<std::unique_ptr<FlowchartNode>> nodes;
         std::vector<std::unique_ptr<FlowchartConnection>> connections;
+        std::vector<std::unique_ptr<FlowchartVariable>> variables;
         static constexpr int TICKS_PER_CONNECTION = 30;
         static_assert(TICKS_PER_CONNECTION > 0);
         void EnsureIds();
         bool IsNodeRunning(int id) const;
+        const FlowchartVariable *FindVariable(const std::string &name) const; // or nullptr
         bool IsConnectionActive(int id) const;
         Flowchart();
         // Deep copy, including execution state.

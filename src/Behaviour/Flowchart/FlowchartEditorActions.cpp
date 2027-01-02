@@ -22,6 +22,9 @@ namespace cc
         placingNode.reset();
         placeOnRelease = false;
         sidePanel.StopResizing();
+        popup.reset();
+        draggedVariable.reset();
+        SetDropStates(std::nullopt, nullptr);
         draggedNode = nullptr;
         dragOffset = {0.f, 0.f};
         draggedBend.reset();
@@ -78,6 +81,111 @@ namespace cc
 
         bends.erase(bends.begin() + bendIndex);
         MarkEdited();
+    }
+
+    std::string FlowchartEditor::AddVariable(const std::string &name, ValueType type)
+    {
+        const std::size_t first = name.find_first_not_of(' ');
+        if (first == std::string::npos)
+            return "Enter a name.";
+        const std::string trimmed = name.substr(first, name.find_last_not_of(' ') - first + 1);
+
+        for (const auto &variable : workingFlowchart.variables)
+        {
+            if (variable->name == trimmed)
+                return "That name is already used.";
+        }
+
+        auto variable = std::make_unique<FlowchartVariable>();
+        variable->name = trimmed;
+        variable->type = type;
+        AddEditorVariable(*variable);
+        workingFlowchart.variables.push_back(std::move(variable));
+        return {};
+    }
+
+    void FlowchartEditor::AddEditorVariable(FlowchartVariable &variable)
+    {
+        editorVariables.push_back({&variable, ParamSlot::FromDescriptor(variable.GetValueDescriptor()), {}});
+    }
+
+    void FlowchartEditor::BeginVariableDrag(const std::string &name, ValueType type)
+    {
+        draggedVariable = VariableDrag{name, type};
+        hoverTarget = {};
+    }
+
+    void FlowchartEditor::SetDropStates(std::optional<ValueType> type, const ParamSlot *hovered)
+    {
+        using DropState = ParamSlot::DropState;
+        for (auto &editorNode : editorNodes)
+        {
+            for (auto &slot : editorNode.paramSlots)
+            {
+                slot.ForEachSlot([&](ParamSlot &each)
+                                 { each.SetDropState(!type || each.valueType != *type ? DropState::None
+                                                     : &each == hovered               ? DropState::Hovered
+                                                                                      : DropState::Compatible); });
+            }
+        }
+    }
+
+    void FlowchartEditor::UpdateVariableDrag(InputState &inputState)
+    {
+        if (inputState.Pressed(sf::Keyboard::Key::Escape) || inputState.Pressed(sf::Mouse::Button::Right))
+        {
+            ResetInteraction();
+            return;
+        }
+
+        ParamSlot *hovered = nullptr;
+        if (renderTarget && !sidePanel.Contains(inputState.mousePosition))
+            hovered = FindSlotAt(ScreenToWorld(sf::Vector2i(inputState.mousePosition)), draggedVariable->type);
+        SetDropStates(draggedVariable->type, hovered);
+
+        if (inputState.Down(sf::Mouse::Button::Left))
+            return;
+
+        if (hovered)
+        {
+            hovered->BindVariable(draggedVariable->name);
+            MarkEdited();
+        }
+        ResetInteraction();
+    }
+
+    bool FlowchartEditor::PickUpBoundVariable(InputState &inputState)
+    {
+        if (!renderTarget || inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
+            return false;
+
+        ParamSlot *slot = FindSlotAt(ScreenToWorld(sf::Vector2i(inputState.mousePosition)));
+        if (!slot || !slot->HasBoundValue())
+            return false;
+
+        BeginVariableDrag(slot->binding.sourceId, slot->valueType);
+        slot->ClearBinding();
+        MarkEdited();
+        return true;
+    }
+
+    void FlowchartEditor::RefreshVariableLabels()
+    {
+        for (auto &editorNode : editorNodes)
+        {
+            for (auto &slot : editorNode.paramSlots)
+            {
+                slot.ForEachSlot([this](ParamSlot &each)
+                                 {
+                                     if (!each.HasBoundValue())
+                                         return;
+                                     const FlowchartVariable *variable =
+                                         workingFlowchart.FindVariable(each.binding.sourceId);
+                                     if (variable)
+                                         each.binding.displayLabel =
+                                             variable->name + " = " + FormatValue(variable->GetValue(), variable->type); });
+            }
+        }
     }
 
     void FlowchartEditor::BeginNodeDuplicate(int nodeIndex, sf::Vector2f worldPos)

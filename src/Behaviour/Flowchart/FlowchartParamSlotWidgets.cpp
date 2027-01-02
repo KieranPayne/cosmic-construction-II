@@ -55,7 +55,8 @@ namespace cc
                 maxHeight = std::max(maxHeight, childSize.y);
             }
 
-            bounds.size = {std::max(SLOT_SIZE.x, totalWidth), maxHeight};
+            bounds.size = sf::Vector2f{std::max(SLOT_SIZE.x, totalWidth), maxHeight} +
+                          sf::Vector2f{GROUP_PADDING, GROUP_PADDING} * 2.f;
             return bounds.size;
         }
 
@@ -127,7 +128,7 @@ namespace cc
 
         if (IsComposite())
         {
-            float cursorX = topLeft.x;
+            float cursorX = topLeft.x + GROUP_PADDING;
             for (std::size_t i = 0; i < subSlots.size(); ++i)
             {
                 ParamSlot &child = subSlots[i];
@@ -165,21 +166,10 @@ namespace cc
                                                                              std::optional<ValueType> requiredType) const
     {
         // Check innermost slots first so individual coordinate components (x / y) take priority over their container.
-        if (HasBoundValue())
+        for (const ParamSlot &child : VisibleChildren())
         {
-            for (const ParamSlot &arg : binding.argumentSlots)
-            {
-                if (const ParamSlot *hit = arg.FindSlotAt(worldPos, requiredType))
-                    return hit;
-            }
-        }
-        else if (IsComposite())
-        {
-            for (const ParamSlot &child : subSlots)
-            {
-                if (const ParamSlot *hit = child.FindSlotAt(worldPos, requiredType))
-                    return hit;
-            }
+            if (const ParamSlot *hit = child.FindSlotAt(worldPos, requiredType))
+                return hit;
         }
 
         if (bounds.contains(worldPos) && (!requiredType || valueType == *requiredType))
@@ -193,21 +183,10 @@ namespace cc
     {
         WidgetCapture total;
 
-        if (HasBoundValue())
+        if (HasBoundValue() || IsComposite())
         {
-            for (ParamSlot &arg : binding.argumentSlots)
-            {
-                total |= arg.UpdatePriorityOverlays(inputState, handled);
-            }
-            return total;
-        }
-
-        if (IsComposite())
-        {
-            for (ParamSlot &child : subSlots)
-            {
+            for (ParamSlot &child : VisibleChildren())
                 total |= child.UpdatePriorityOverlays(inputState, handled);
-            }
             return total;
         }
 
@@ -239,21 +218,10 @@ namespace cc
     {
         WidgetCapture total;
 
-        if (HasBoundValue())
+        if (HasBoundValue() || IsComposite())
         {
-            for (ParamSlot &arg : binding.argumentSlots)
-            {
-                total |= arg.UpdateRemainingWidgets(inputState, handled);
-            }
-            return total;
-        }
-
-        if (IsComposite())
-        {
-            for (ParamSlot &child : subSlots)
-            {
+            for (ParamSlot &child : VisibleChildren())
                 total |= child.UpdateRemainingWidgets(inputState, handled);
-            }
             return total;
         }
 
@@ -339,6 +307,13 @@ namespace cc
         }
         else if (IsComposite())
         {
+            sf::RectangleShape group(screenSize_);
+            group.setPosition(screenPos_);
+            group.setFillColor(GROUP_FILL_COLOR);
+            group.setOutlineThickness(-1.f);
+            group.setOutlineColor(UI_BORDER_COLOR);
+            target.draw(group);
+
             for (const ParamSlot &child : subSlots)
                 child.DrawBase(target, scaledCharSize);
         }
@@ -356,12 +331,13 @@ namespace cc
             input->Draw(target);
         }
 
-        if (dropHighlighted_)
+        if (dropState_ != DropState::None)
         {
+            const bool hovered = dropState_ == DropState::Hovered;
             sf::RectangleShape ring(screenSize_);
             ring.setPosition(screenPos_);
-            ring.setFillColor(sf::Color::Transparent);
-            ring.setOutlineThickness(DROP_RING_THICKNESS);
+            ring.setFillColor(hovered ? DROP_HOVER_FILL_COLOR : sf::Color::Transparent);
+            ring.setOutlineThickness(hovered ? DROP_RING_THICKNESS * 2.f : DROP_RING_THICKNESS);
             ring.setOutlineColor(DROP_RING_COLOR);
             target.draw(ring);
         }
@@ -369,19 +345,8 @@ namespace cc
 
     void FlowchartEditor::ParamSlot::DrawOverlay(sf::RenderTarget &target) const
     {
-        if (HasBoundValue())
-        {
-            for (const ParamSlot &arg : binding.argumentSlots)
-                arg.DrawOverlay(target);
-            return;
-        }
-
-        if (IsComposite())
-        {
-            for (const ParamSlot &child : subSlots)
-                child.DrawOverlay(target);
-            return;
-        }
+        for (const ParamSlot &child : VisibleChildren())
+            child.DrawOverlay(target);
 
         if (const auto *dropdown = std::get_if<Dropdown>(&widget_); dropdown && dropdown->IsOpen())
             dropdown->Draw(target);

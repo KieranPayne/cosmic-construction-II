@@ -36,7 +36,8 @@ namespace cc
                 {width_ - PANEL_PADDING * 2.f, screenHeight - PANEL_TAB_HEIGHT - PANEL_PADDING * 2.f}};
     }
 
-    bool FlowchartSidePanel::Update(InputState &inputState, FlowchartEditor &editor, sf::Vector2f screenSize)
+    bool FlowchartSidePanel::Update(InputState &inputState, FlowchartEditor &editor, sf::Vector2f screenSize,
+                                    bool &keyboardCaptured)
     {
         const sf::Vector2f mousePos = inputState.mousePosition;
 
@@ -50,34 +51,38 @@ namespace cc
             return true;
         }
 
-        if (inputState.mouseIsBlocked || !Contains(mousePos))
-            return false;
-
-        if (!inputState.Pressed(sf::Mouse::Button::Left))
-            return true;
-
-        if (edgeHovered_)
+        const bool hovered = !inputState.mouseIsBlocked && Contains(mousePos);
+        if (hovered && inputState.Pressed(sf::Mouse::Button::Left))
         {
-            resizing_ = true;
-            return true;
-        }
-
-        for (std::size_t i = 0; i < tabs_.size(); ++i)
-        {
-            if (GetTabBounds(i).contains(mousePos))
+            if (edgeHovered_)
             {
-                activeTab_ = i;
+                resizing_ = true;
                 return true;
+            }
+
+            for (std::size_t i = 0; i < tabs_.size(); ++i)
+            {
+                if (GetTabBounds(i).contains(mousePos))
+                {
+                    activeTab_ = i;
+                    return true;
+                }
             }
         }
 
-        const sf::FloatRect area = GetContentArea(screenSize.y);
-        if (activeTab_ < tabs_.size() && area.contains(mousePos))
-            tabs_[activeTab_]->OnPress(editor, mousePos, area);
-        return true;
+        if (activeTab_ < tabs_.size())
+        {
+            // The tab also sees presses elsewhere, so its text fields can lose focus.
+            const sf::FloatRect area = GetContentArea(screenSize.y);
+            const bool wasBlocked = inputState.mouseIsBlocked;
+            inputState.mouseIsBlocked = wasBlocked || edgeHovered_ || (hovered && !area.contains(mousePos));
+            keyboardCaptured = tabs_[activeTab_]->Update(inputState, editor, area) || keyboardCaptured;
+            inputState.mouseIsBlocked = wasBlocked;
+        }
+        return hovered;
     }
 
-    void FlowchartSidePanel::Draw(sf::RenderTarget &target, sf::Vector2f mousePos) const
+    void FlowchartSidePanel::Draw(sf::RenderTarget &target, FlowchartEditor &editor, sf::Vector2f mousePos)
     {
         const float height = static_cast<float>(target.getSize().y);
         DrawRect(target, {{0.f, 0.f}, {width_, height}}, PANEL_COLOR);
@@ -90,7 +95,7 @@ namespace cc
         }
 
         if (activeTab_ < tabs_.size())
-            tabs_[activeTab_]->Draw(target, GetContentArea(height), mousePos);
+            tabs_[activeTab_]->Draw(target, editor, GetContentArea(height), mousePos);
 
         const bool edgeActive = resizing_ || edgeHovered_;
         DrawRect(target, {{width_ - PANEL_EDGE_WIDTH, 0.f}, {PANEL_EDGE_WIDTH, height}},

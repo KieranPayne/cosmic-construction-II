@@ -2,6 +2,7 @@
 #include "../../Core/PCH.hpp"
 #include "../../Serialization/Serializer.hpp"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -22,6 +23,20 @@ namespace cc
         BOOL,
         DIRECTION,
         COORDINATE
+    };
+
+    struct FlowchartValueTypeInfo
+    {
+        FlowchartValueType type;
+        const char *label;
+    };
+
+    // Every type a user can pick. Add new value types here as well as to the enum.
+    inline constexpr std::array FLOWCHART_VALUE_TYPES{
+        FlowchartValueTypeInfo{FlowchartValueType::INT, "Integer"},
+        FlowchartValueTypeInfo{FlowchartValueType::BOOL, "Boolean"},
+        FlowchartValueTypeInfo{FlowchartValueType::DIRECTION, "Direction"},
+        FlowchartValueTypeInfo{FlowchartValueType::COORDINATE, "Coordinate"},
     };
 
     using FlowchartVarValue = std::variant<int, bool, sf::Vector2i>;

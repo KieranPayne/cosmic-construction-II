@@ -23,6 +23,7 @@
 #include "../../UI/Widgets/ContextMenu.hpp"
 #include "FlowchartTarget.hpp"
 #include "FlowchartSidePanel.hpp"
+#include "FlowchartPopup.hpp"
 
 namespace cc
 {
@@ -115,8 +116,24 @@ namespace cc
             void MarkDirty() { dirty_ = true; }
             bool ConsumeDirty();
 
-            void SetDropHighlighted(bool highlighted) { dropHighlighted_ = highlighted; }
-            bool IsDropHighlighted() const { return dropHighlighted_; }
+            // How the slot is marked while a variable is being dragged.
+            enum class DropState
+            {
+                None,
+                Compatible,
+                Hovered
+            };
+            void SetDropState(DropState state) { dropState_ = state; }
+
+            // The slots shown inside this one: a binding's arguments, or else the components.
+            std::vector<ParamSlot> &VisibleChildren() { return HasBoundValue() ? binding.argumentSlots : subSlots; }
+            const std::vector<ParamSlot> &VisibleChildren() const
+            {
+                return HasBoundValue() ? binding.argumentSlots : subSlots;
+            }
+            // Calls `visit` on this slot and every slot shown inside it.
+            void ForEachSlot(const std::function<void(ParamSlot &)> &visit);
+            void Blur(); // takes focus away from this slot and its children
 
             // Typed value accessors (sync both UI widget and underlying node Param<T>)
             void SetInt(int value);
@@ -152,7 +169,7 @@ namespace cc
             sf::Vector2f screenPos_{0.f, 0.f};
             sf::Vector2f labelScreenPos_{0.f, 0.f};
             bool dirty_ = false;
-            bool dropHighlighted_ = false;
+            DropState dropState_ = DropState::None;
 
             std::string *GetBoundVarNamePtr() const;
             void SyncFromTarget();
@@ -218,10 +235,28 @@ namespace cc
             std::function<std::unique_ptr<FlowchartNode>(const FlowchartNode &)> clone;
         };
 
+        // A declared variable, with the slot that edits its value in the side panel.
+        struct EditorVariable
+        {
+            FlowchartVariable *variable = nullptr;
+            ParamSlot value;
+            sf::FloatRect card; // screen pixels
+        };
+
         static void RegisterNodeDefinition(NodeEditorDefinition definition);
         static const std::vector<NodeEditorDefinition> &GetNodeDefinitions();
 
         void AddPanelTab(std::unique_ptr<FlowchartPanelTab> tab) { sidePanel.AddTab(std::move(tab)); }
+        void OpenPopup(std::unique_ptr<FlowchartPopup> newPopup) { popup = std::move(newPopup); }
+
+        std::vector<EditorVariable> &GetEditorVariables() { return editorVariables; }
+        void OnVariableChanged() { routesDirty = true; } // pills show values, so nodes may resize
+        // Starts dragging a variable; dropping it on a slot of the same type binds it.
+        void BeginVariableDrag(const std::string &name, ValueType type);
+        sf::RenderTarget *GetRenderTarget() const { return renderTarget; }
+        // Returns why the variable was rejected, or "" once it has been added.
+        std::string AddVariable(const std::string &name, ValueType type);
+
         // Starts dragging a new node; it is placed where the mouse button is released.
         void BeginNodeCreation(const NodeEditorDefinition &definition, sf::Vector2f screenPos);
 
@@ -275,6 +310,21 @@ namespace cc
         std::optional<EditorNode> placingPreview;
         bool placeOnRelease = false; // dragged from the panel, rather than placed with a click
         FlowchartSidePanel sidePanel;
+
+        struct VariableDrag
+        {
+            std::string name;
+            ValueType type;
+        };
+        std::optional<VariableDrag> draggedVariable;
+        std::vector<EditorVariable> editorVariables;
+
+        void AddEditorVariable(FlowchartVariable &variable);
+        void UpdateVariableDrag(InputState &inputState);
+        bool PickUpBoundVariable(InputState &inputState); // drags a variable out of a node's slot
+        void SetDropStates(std::optional<ValueType> type, const ParamSlot *hovered);
+        void RefreshVariableLabels();
+        std::unique_ptr<FlowchartPopup> popup;
 
         static std::vector<ContextAction> &GetContextActions();
         void OpenContextMenu(const FlowchartTarget &target, sf::Vector2f screenPos);

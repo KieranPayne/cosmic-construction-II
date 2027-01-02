@@ -9,6 +9,6 @@ namespace cc
     public:
         FlowchartHelloTab() : FlowchartPanelTab("hello") {}
 
-        void Draw(sf::RenderTarget &, sf::FloatRect, sf::Vector2f) const override {}
+        void Draw(sf::RenderTarget &, FlowchartEditor &, sf::FloatRect, sf::Vector2f) override {}
     };
 }

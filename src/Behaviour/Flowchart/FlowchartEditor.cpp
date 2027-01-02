@@ -1,6 +1,7 @@
 #include "FlowchartEditorInternal.hpp"
 #include "FlowchartAddNodeTab.hpp"
 #include "FlowchartHelloTab.hpp"
+#include "FlowchartVariablesTab.hpp"
 
 #include <set>
 #include <utility>
@@ -38,6 +39,7 @@ namespace cc
     FlowchartEditor::FlowchartEditor(sf::RenderTarget *renderTarget) : renderTarget(renderTarget)
     {
         AddPanelTab(std::make_unique<FlowchartAddNodeTab>());
+        AddPanelTab(std::make_unique<FlowchartVariablesTab>());
         AddPanelTab(std::make_unique<FlowchartHelloTab>());
     }
 
@@ -71,7 +73,11 @@ namespace cc
 
         editorNodes.clear(); // these point into the flowchart, so they go first
         routedConnections.clear();
+        editorVariables.clear();
         workingFlowchart.CopyFrom(human->flowchart);
+
+        for (auto &variable : workingFlowchart.variables)
+            AddEditorVariable(*variable);
 
         for (auto &nodePtr : workingFlowchart.nodes)
         {
@@ -111,6 +117,17 @@ namespace cc
         bool mouseCaptured = false;
         ScopedMouseBlock mouseGuard(inputState);
 
+        // A popup is modal. Reporting the input as captured also keeps typing from triggering hotkeys.
+        if (popup && renderTarget)
+        {
+            if (!popup->Update(inputState, sf::Vector2f(renderTarget->getSize())))
+                popup.reset();
+            hoverTarget = {};
+            hoveredInputPin.reset();
+            hoveredOutputPin.reset();
+            return true;
+        }
+
         // An open menu gets input first, so clicks on it don't reach anything underneath.
         if (contextMenu.IsOpen())
         {
@@ -128,6 +145,12 @@ namespace cc
                 return true;
             }
             keyboardCaptured = menuCapture.keyboard;
+        }
+
+        if (draggedVariable)
+        {
+            UpdateVariableDrag(inputState);
+            return true;
         }
 
         // Placing a node takes over all input until it is placed or cancelled.
@@ -157,12 +180,22 @@ namespace cc
         }
 
         // The side panel covers the nodes, but sits under open dropdowns.
-        if (renderTarget && sidePanel.Update(inputState, *this, sf::Vector2f(renderTarget->getSize())))
+        if (renderTarget &&
+            sidePanel.Update(inputState, *this, sf::Vector2f(renderTarget->getSize()), keyboardCaptured))
         {
+            // Node fields can't see this press, so take their focus here.
+            if (inputState.Pressed(sf::Mouse::Button::Left))
+            {
+                for (auto &editorNode : editorNodes)
+                {
+                    for (auto &slot : editorNode.paramSlots)
+                        slot.Blur();
+                }
+            }
             mouseCaptured = true;
             mouseGuard.Block();
         }
-        if (placingNode) // a node was just dragged out of the panel
+        if (placingNode || draggedVariable) // something was just dragged out of the panel
             return true;
 
         // 2. Update all remaining parameter controls recursively.
@@ -196,6 +229,9 @@ namespace cc
                 return true;
             }
         }
+
+        if (!mouseCaptured && !IsDragging() && PickUpBoundVariable(inputState))
+            return true;
 
         // 4. Create connections by clicking an outgoing pin and wiring to another node (with optional mid-drag bends).
         UpdateConnectionCreation(inputState, mouseCaptured);
@@ -289,6 +325,7 @@ namespace cc
 
     void FlowchartEditor::LayoutNodes(const ScreenTransform &transform)
     {
+        RefreshVariableLabels();
         for (auto &editorNode : editorNodes)
             editorNode.UpdateLayout(*this, transform);
         EnsureRoutesUpdated();

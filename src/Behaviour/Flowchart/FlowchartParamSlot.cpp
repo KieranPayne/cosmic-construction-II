@@ -212,6 +212,23 @@ namespace cc
         MarkDirty();
     }
 
+    void FlowchartEditor::ParamSlot::ForEachSlot(const std::function<void(ParamSlot &)> &visit)
+    {
+        visit(*this);
+        for (ParamSlot &child : VisibleChildren())
+            child.ForEachSlot(visit);
+    }
+
+    void FlowchartEditor::ParamSlot::Blur()
+    {
+        ForEachSlot([](ParamSlot &slot)
+                    {
+                        if (auto *input = std::get_if<TextInput>(&slot.widget_))
+                            input->Blur();
+                        else if (auto *dropdown = std::get_if<Dropdown>(&slot.widget_))
+                            dropdown->Blur(); });
+    }
+
     bool FlowchartEditor::ParamSlot::ConsumeDirty()
     {
         bool wasDirty = std::exchange(dirty_, false);

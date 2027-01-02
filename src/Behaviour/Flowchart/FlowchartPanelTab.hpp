@@ -1,5 +1,6 @@
 #pragma once
 #include "../../Core/PCH.hpp"
+#include "../../Input/Input.hpp"
 
 #include <string>
 #include <utility>
@@ -18,9 +19,10 @@ namespace cc
 
         const std::string &GetTitle() const { return title_; }
 
-        // The left button was pressed inside the tab's content area.
-        virtual void OnPress(FlowchartEditor &editor, sf::Vector2f mousePos, sf::FloatRect area) {}
-        virtual void Draw(sf::RenderTarget &target, sf::FloatRect area, sf::Vector2f mousePos) const = 0;
+        // Called every frame while the tab is showing. Returns true while it is using the keyboard.
+        virtual bool Update(InputState &inputState, FlowchartEditor &editor, sf::FloatRect area) { return false; }
+        virtual void Draw(sf::RenderTarget &target, FlowchartEditor &editor, sf::FloatRect area,
+                          sf::Vector2f mousePos) = 0;
 
     private:
         std::string title_;

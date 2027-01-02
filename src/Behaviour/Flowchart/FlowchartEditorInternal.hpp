@@ -142,7 +142,7 @@ namespace cc::flowchart_editor_detail
         inline constexpr sf::Color PANEL_TEXT_COLOR(230, 233, 240);
         inline constexpr sf::Color PANEL_EDGE_COLOR(20, 22, 28);
         inline constexpr sf::Color PANEL_EDGE_ACTIVE_COLOR(255, 222, 95);
-        inline constexpr float PANEL_MIN_WIDTH = 160.f;
+        inline constexpr float PANEL_MIN_WIDTH = 240.f; // fits the tab titles
         inline constexpr float PANEL_EDGE_WIDTH = 3.f;
         inline constexpr float PANEL_EDGE_GRAB = 5.f; // how close to the edge starts a resize
         inline constexpr float PANEL_TAB_HEIGHT = 32.f;
@@ -150,6 +150,32 @@ namespace cc::flowchart_editor_detail
         inline constexpr float PANEL_BUTTON_HEIGHT = 34.f;
         inline constexpr float PANEL_BUTTON_GAP = 8.f;
         inline constexpr unsigned int PANEL_FONT_SIZE = 15;
+
+        inline constexpr float CARD_NAME_HEIGHT = 22.f;
+        inline constexpr float CARD_PADDING = 6.f;
+
+        // A composite slot (e.g. a coordinate) is drawn as one box around its parts.
+        inline constexpr float GROUP_PADDING = 4.f;
+        inline constexpr sf::Color GROUP_FILL_COLOR(232, 234, 240);
+        inline constexpr sf::Color DROP_HOVER_FILL_COLOR(255, 230, 80, 110);
+
+        inline std::string FormatValue(const FlowchartVarValue &value, ValueType type)
+        {
+            if (const auto *flag = std::get_if<bool>(&value))
+                return *flag ? "true" : "false";
+            if (const auto *point = std::get_if<sf::Vector2i>(&value))
+                return "(" + std::to_string(point->x) + ", " + std::to_string(point->y) + ")";
+
+            const int number = std::get<int>(value);
+            if (type == ValueType::DIRECTION && number >= 0 && number < static_cast<int>(DIRECTION_OPTIONS.size()))
+                return DIRECTION_OPTIONS[number].label;
+            return std::to_string(number);
+        }
+
+        inline constexpr float POPUP_WIDTH = 280.f;
+        inline constexpr float POPUP_ROW_HEIGHT = 30.f;
+        inline constexpr sf::Color POPUP_BACKDROP_COLOR(0, 0, 0, 130);
+        inline constexpr sf::Color POPUP_ERROR_COLOR(255, 120, 110);
 
         inline void DrawRect(sf::RenderTarget &target, sf::FloatRect rect, sf::Color color,
                              float outlineThickness = 0.f, sf::Color outlineColor = sf::Color::Transparent)

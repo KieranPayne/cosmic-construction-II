@@ -11,8 +11,9 @@ namespace cc
     public:
         FlowchartAddNodeTab() : FlowchartPanelTab("Add Node") {}
 
-        void OnPress(FlowchartEditor &editor, sf::Vector2f mousePos, sf::FloatRect area) override;
-        void Draw(sf::RenderTarget &target, sf::FloatRect area, sf::Vector2f mousePos) const override;
+        bool Update(InputState &inputState, FlowchartEditor &editor, sf::FloatRect area) override;
+        void Draw(sf::RenderTarget &target, FlowchartEditor &editor, sf::FloatRect area,
+                  sf::Vector2f mousePos) override;
 
     private:
         static sf::FloatRect GetButtonBounds(std::size_t index, sf::FloatRect area);

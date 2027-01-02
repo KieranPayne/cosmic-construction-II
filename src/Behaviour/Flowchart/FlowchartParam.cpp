@@ -16,6 +16,9 @@ namespace cc
 
         if (human)
         {
+            if (const FlowchartVariable *variable = human->flowchart.FindVariable(varName))
+                return variable->GetValue();
+
             if (const auto it = human->variables.find(varName); it != human->variables.end())
                 return it->second;
         }

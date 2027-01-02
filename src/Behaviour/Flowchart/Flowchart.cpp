@@ -87,6 +87,7 @@ namespace cc
         s.field("nextId", nextId);
         s.field("activeConnections", activeConnections);
         s.field("activeTicksLeft", activeTicksLeft);
+        s.field("variables", variables);
     }
     bool Flowchart::IsNodeRunning(int id) const
     {
@@ -108,6 +109,7 @@ namespace cc
 
         nodes.clear();
         connections.clear();
+        variables.clear();
         nodesRunning.clear();
         activeConnections.clear();
         activeTicksLeft.clear();
@@ -138,6 +140,16 @@ namespace cc
         finishedTicking = done;
         for (std::size_t i = 0; i < nodes.size() && i < finished.size(); ++i)
             nodes[i]->finished = finished[i];
+    }
+
+    const FlowchartVariable *Flowchart::FindVariable(const std::string &name) const
+    {
+        for (const auto &variable : variables)
+        {
+            if (variable->name == name)
+                return variable.get();
+        }
+        return nullptr;
     }
 
     void Flowchart::EnsureIds()

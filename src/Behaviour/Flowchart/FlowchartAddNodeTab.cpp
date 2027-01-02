@@ -11,20 +11,26 @@ namespace cc
         return {{area.position.x, y}, {area.size.x, PANEL_BUTTON_HEIGHT}};
     }
 
-    void FlowchartAddNodeTab::OnPress(FlowchartEditor &editor, sf::Vector2f mousePos, sf::FloatRect area)
+    bool FlowchartAddNodeTab::Update(InputState &inputState, FlowchartEditor &editor, sf::FloatRect area)
     {
+        if (inputState.mouseIsBlocked || !inputState.Pressed(sf::Mouse::Button::Left))
+            return false;
+
+        const sf::Vector2f mousePos = inputState.mousePosition;
         const auto &definitions = FlowchartEditor::GetNodeDefinitions();
         for (std::size_t i = 0; i < definitions.size(); ++i)
         {
             if (GetButtonBounds(i, area).contains(mousePos))
             {
                 editor.BeginNodeCreation(definitions[i], mousePos);
-                return;
+                break;
             }
         }
+        return false;
     }
 
-    void FlowchartAddNodeTab::Draw(sf::RenderTarget &target, sf::FloatRect area, sf::Vector2f mousePos) const
+    void FlowchartAddNodeTab::Draw(sf::RenderTarget &target, FlowchartEditor &, sf::FloatRect area,
+                                   sf::Vector2f mousePos)
     {
         const auto &definitions = FlowchartEditor::GetNodeDefinitions();
         for (std::size_t i = 0; i < definitions.size(); ++i)

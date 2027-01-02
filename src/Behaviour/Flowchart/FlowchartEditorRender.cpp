@@ -274,7 +274,7 @@ namespace cc
             // Screen-space pass: the side panel, then open dropdowns on top of it.
             {
                 ScreenSpaceScope screenScope(*renderTarget);
-                sidePanel.Draw(*renderTarget, inputState.mousePosition);
+                sidePanel.Draw(*renderTarget, *this, inputState.mousePosition);
                 for (const auto &editorNode : editorNodes)
                 {
                     for (const auto &slot : editorNode.paramSlots)
@@ -290,7 +290,17 @@ namespace cc
             }
 
             ScreenSpaceScope screenScope(*renderTarget);
-            contextMenu.Draw(*renderTarget); // last, so it sits on top
+            if (draggedVariable)
+            {
+                const float width = MeasureTextWidth(draggedVariable->name, PANEL_FONT_SIZE) + PILL_PADDING * 4.f;
+                const sf::FloatRect ghost{inputState.mousePosition - sf::Vector2f{width, SLOT_SIZE.y} * 0.5f,
+                                          {width, SLOT_SIZE.y + PILL_PADDING}};
+                DrawRect(*renderTarget, ghost, PILL_FILL_COLOR, -PILL_OUTLINE_THICKNESS, PILL_OUTLINE_COLOR);
+                DrawCenteredText(*renderTarget, draggedVariable->name, ghost, PILL_TEXT_COLOR);
+            }
+            contextMenu.Draw(*renderTarget);
+            if (popup)
+                popup->Draw(*renderTarget); // last, so it sits on top
         }
         renderTarget->setView(originalView);
     }
